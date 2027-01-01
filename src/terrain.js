@@ -9,8 +9,8 @@ export const WORLD = {
   xMin: -800,
   xMax: 800,
   step: 2.5,
-  hMin: -30,
-  hMax: 280,
+  hMin: -36,
+  hMax: 212,
   chunkLen: 420, // z-length of one point-cloud chunk (multiple of step)
   lookBehind: 1, // chunks kept behind the drone
   lookAhead: 4, // chunks kept ahead of the drone
@@ -26,7 +26,7 @@ const SIN_A = Math.sin(RIDGE_ANGLE);
 // narrow rounded top rather than a broad dome.
 function ridgeFold(t) {
   const u = 1 - t;
-  return 1 - Math.pow(u, 1.5);
+  return 1 - Math.pow(u, 1.15);
 }
 
 // Triangle wave over a phase: 1 on integer crest lines, 0 in the hollows
@@ -99,7 +99,7 @@ export function makeHeightField(seed = 1735) {
     ridges /= norm;
 
     // Hollows stay low and crests stack where the sets cross.
-    let h = primary * 0.62 + spur * 0.10 + ridges * 0.28;
+    let h = primary * 0.68 + spur * 0.10 + ridges * 0.22;
     h = Math.pow(h, 1.28); // deepen the hollows, keep the crests defined
 
     // Broad saddles: crests dip and rise gently along their own length.
@@ -110,7 +110,7 @@ export function makeHeightField(seed = 1735) {
     const macro = 0.66 + 0.34 * (0.5 + 0.5 * macroNoise(x * 0.00042 + 17.3, z * 0.00031 - 9.1));
 
     // Soft mid-scale roughness so slopes are not glass-smooth; no fine teeth.
-    const detail = noise(x * 0.0052 + 3.1, z * 0.0052 - 7.7) * 7 + detailNoise(x * 0.013, z * 0.013) * 2;
+    const detail = noise(x * 0.0052 + 3.1, z * 0.0052 - 7.7) * 10 + detailNoise(x * 0.013, z * 0.013) * 3;
 
     return h * 300 * macro - 28 + detail;
   };
