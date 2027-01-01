@@ -103,14 +103,21 @@ camera.rotation.order = 'YXZ';
 
 // ---------------------------------------------------------------- flight state
 const FLIGHT = {
-  speed: 6.2, // world units per second
   startZ: FLIGHT_START_Z,
   baseX: 40,
-  xWander: 26,
   xWanderRate: 0.046,
-  altitude: 94,
   lookAhead: [0, 70, 150, 240, 340, 450],
 };
+
+// Camera dials (temporary): the base pose the flight adds its gentle wobble
+// to, plus lens, altitude, cruise speed, lateral wander and bob amount. The
+// menu to the left of depth edits these; the flight reads them every frame.
+type CameraKey = 'yaw' | 'pitch' | 'roll' | 'fov' | 'altitude' | 'speed' | 'wander' | 'bob';
+const CAMERA_DEFAULTS: Record<CameraKey, number> = {
+  yaw: 0.19, pitch: -0.34, roll: 0.062, fov: 52,
+  altitude: 94, speed: 6.2, wander: 26, bob: 1,
+};
+const cam: Record<CameraKey, number> = { ...CAMERA_DEFAULTS };
 
 const state = {
   t: 0,
@@ -614,11 +621,16 @@ function resize(): void {
     material.uniforms.uPixelRatio.value = pr;
     material.uniforms.uViewport.value.set(w * pr, h * pr);
   }
-  const aspect = w / h;
-  camera.aspect = aspect;
-  // Portrait screens get a wider lens so the ridges still fill the frame.
-  camera.fov = aspect < 0.85 ? 70 : aspect < 1.25 ? 60 : 52;
+  camera.aspect = w / h;
+  camera.fov = responsiveFov();
   camera.updateProjectionMatrix();
+}
+
+// Portrait screens get a wider lens so the ridges still fill the frame; the
+// camera menu's fov sets the landscape lens, the aspect adds the rest.
+function responsiveFov(): number {
+  const aspect = camera.aspect;
+  return cam.fov + (aspect < 0.85 ? 18 : aspect < 1.25 ? 8 : 0);
 }
 window.addEventListener('resize', resize);
 resize();
@@ -639,7 +651,7 @@ function terrainAlong(x: number, z: number): number {
 }
 
 function flightPose(t: number, z: number): { x: number; ground: number } {
-  const x = FLIGHT.baseX + Math.sin(t * FLIGHT.xWanderRate) * FLIGHT.xWander;
+  const x = FLIGHT.baseX + Math.sin(t * FLIGHT.xWanderRate) * cam.wander;
   return { x, ground: terrainAlong(x, z) };
 }
 
@@ -658,7 +670,7 @@ function applyCamera(dt: number): void {
       state.wrapping = false;
     }
   } else {
-    state.camZ -= FLIGHT.speed * dt;
+    state.camZ -= cam.speed * dt;
     if (state.camZ <= FLIGHT_END_Z + 60) {
       state.wrapping = true;
       state.wrapT = 0;
@@ -669,7 +681,7 @@ function applyCamera(dt: number): void {
 
   const pose = flightPose(t, state.camZ);
   state.camX = pose.x;
-  const targetY = pose.ground + FLIGHT.altitude;
+  const targetY = pose.ground + cam.altitude;
 
   if (!state.altReady) {
     state.camY = targetY;
@@ -679,15 +691,15 @@ function applyCamera(dt: number): void {
   }
 
   // slow drone bob
-  const bob = Math.sin(t * 0.55) * 1.4 + Math.sin(t * 0.23 + 1.2) * 1.0;
+  const bob = (Math.sin(t * 0.55) * 1.4 + Math.sin(t * 0.23 + 1.2) * 1.0) * cam.bob;
 
   camera.position.set(state.camX, state.camY + bob, state.camZ);
 
   // Tilted right and toward the viewer: the deck leans off to the right,
   // the nose is pushed down so the surface rises up at the camera.
-  const yaw = 0.19 + Math.sin(t * 0.052) * 0.05;
-  const pitch = -0.34 + Math.sin(t * 0.041 + 1.1) * 0.018;
-  const roll = 0.062 + Math.sin(t * 0.047 + 2.4) * 0.012;
+  const yaw = cam.yaw + Math.sin(t * 0.052) * 0.05;
+  const pitch = cam.pitch + Math.sin(t * 0.041 + 1.1) * 0.018;
+  const roll = cam.roll + Math.sin(t * 0.047 + 2.4) * 0.012;
 
   camera.rotation.set(pitch, yaw, roll);
 
@@ -719,7 +731,7 @@ async function init(): Promise<void> {
   }
   const pose = flightPose(0, state.camZ);
   state.camX = pose.x;
-  state.camY = pose.ground + FLIGHT.altitude;
+  state.camY = pose.ground + cam.altitude;
   state.altReady = true;
   ensureChunks();
   document.body.classList.add('ready');
@@ -793,6 +805,94 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   for (const el of contactEls) setPopoverOpen(el, false);
 });
+
+// ---------------------------------------------------------------- camera menu (temporary)
+// Sliders for the flight's base pose and motion, in the panel to the left of
+// depth. Values persist in localStorage; reset returns to the flight defaults.
+const CAMERA_KEY = 'pf-camera';
+const CAMERA_KEYS: CameraKey[] = ['yaw', 'pitch', 'roll', 'fov', 'altitude', 'speed', 'wander', 'bob'];
+const CAMERA_RANGE: Record<CameraKey, [number, number]> = {
+  yaw: [-1.2, 1.2],
+  pitch: [-1.2, 0.4],
+  roll: [-0.6, 0.6],
+  fov: [25, 90],
+  altitude: [10, 400],
+  speed: [0, 30],
+  wander: [0, 60],
+  bob: [0, 3],
+};
+const CAMERA_STEP: Record<CameraKey, number> = {
+  yaw: 0.002, pitch: 0.002, roll: 0.002, fov: 1,
+  altitude: 1, speed: 0.1, wander: 1, bob: 0.1,
+};
+
+function loadCamera(): void {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CAMERA_KEY) ?? 'null') as Partial<Record<CameraKey, unknown>> | null;
+    if (raw && typeof raw === 'object') {
+      for (const k of CAMERA_KEYS) {
+        const v = Number(raw[k]);
+        if (Number.isFinite(v)) cam[k] = v;
+      }
+    }
+  } catch {
+    // private mode or storage disabled: use the defaults
+  }
+}
+
+function applyCameraSettings(): void {
+  for (const k of CAMERA_KEYS) {
+    const [lo, hi] = CAMERA_RANGE[k];
+    const step = CAMERA_STEP[k];
+    const clamped = Math.min(hi, Math.max(lo, cam[k]));
+    // snap to the slider step and trim float noise (0.19000000000000003).
+    cam[k] = Number((Math.round(clamped / step) * step).toFixed(3));
+  }
+  camera.fov = responsiveFov();
+  camera.updateProjectionMatrix();
+  for (const input of document.querySelectorAll<HTMLInputElement>('[data-camera]')) {
+    const k = input.dataset.camera as CameraKey;
+    if (input.value !== String(cam[k])) input.value = String(cam[k]);
+  }
+  for (const out of document.querySelectorAll<HTMLElement>('[data-camera-val]')) {
+    const k = out.dataset.cameraVal as CameraKey;
+    out.textContent = String(cam[k]);
+  }
+  try {
+    localStorage.setItem(CAMERA_KEY, JSON.stringify(cam));
+  } catch {
+    // storage disabled: changes just won't persist
+  }
+}
+
+const cameraEl = required<HTMLElement>('.camera');
+const cameraToggle = required<HTMLButtonElement>('.camera-toggle');
+const CAMERA_OPEN_KEY = 'pf-camera-open';
+function setCameraOpen(open: boolean): void {
+  cameraEl.classList.toggle('open', open);
+  cameraToggle.setAttribute('aria-expanded', String(open));
+  saveOpen(CAMERA_OPEN_KEY, open);
+}
+cameraToggle.addEventListener('click', () => setCameraOpen(!cameraEl.classList.contains('open')));
+for (const input of document.querySelectorAll<HTMLInputElement>('[data-camera]')) {
+  input.addEventListener('input', () => {
+    cam[input.dataset.camera as CameraKey] = Number(input.value);
+    applyCameraSettings();
+  });
+}
+const cameraReset = required<HTMLButtonElement>('.camera-reset');
+cameraReset.addEventListener('click', () => {
+  Object.assign(cam, CAMERA_DEFAULTS);
+  applyCameraSettings();
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!cameraEl.classList.contains('open')) return;
+  if (cameraEl.contains(e.target as Node | null)) return;
+  setCameraOpen(false);
+});
+loadCamera();
+applyCameraSettings();
+setCameraOpen(loadOpen(CAMERA_OPEN_KEY));
 
 // ---------------------------------------------------------------- depth controls (temporary)
 // Sliders for the point shader's distance fades and dot size, in the panel to

@@ -260,7 +260,8 @@ body.ready #scene {
   gap: 24px;
 }
 .surfaces,
-.depth {
+.depth,
+.camera {
   display: grid;
   justify-items: end;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -270,8 +271,10 @@ body.ready #scene {
 }
 .surfaces-toggle,
 .depth-toggle,
+.camera-toggle,
 .surfaces button,
-.depth button {
+.depth button,
+.camera button {
   appearance: none;
   border: 0;
   background: none;
@@ -282,19 +285,22 @@ body.ready #scene {
   transition: color 0.2s ease;
 }
 .surfaces-toggle,
-.depth-toggle {
+.depth-toggle,
+.camera-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 4px 2px;
 }
-/* The depth toggle is the only way in on touch: give it a 40 px target. */
-.depth-toggle {
+/* The depth and camera toggles are the only way in on touch: 40 px target. */
+.depth-toggle,
+.camera-toggle {
   min-height: 40px;
   padding: 10px 6px;
 }
 .surfaces-toggle svg,
-.depth-toggle svg {
+.depth-toggle svg,
+.camera-toggle svg {
   width: 10px;
   height: 10px;
   fill: none;
@@ -305,52 +311,62 @@ body.ready #scene {
   transition: transform 0.2s ease;
 }
 .surfaces.open .surfaces-toggle svg,
-.depth.open .depth-toggle svg {
+.depth.open .depth-toggle svg,
+.camera.open .camera-toggle svg {
   transform: rotate(180deg);
 }
 .surfaces-toggle:hover,
-.depth-toggle:hover {
+.depth-toggle:hover,
+.camera-toggle:hover {
   color: rgba(237, 241, 228, 0.7);
 }
 .surfaces-list,
-.depth-list {
+.depth-list,
+.camera-list {
   display: none;
   gap: 6px;
   padding: 6px 0 2px;
   justify-items: end;
 }
 .surfaces.open .surfaces-list,
-.depth.open .depth-list {
+.depth.open .depth-list,
+.camera.open .camera-list {
   display: grid;
 }
-/* The taller depth card can outgrow a short window: cap it and scroll. */
-.depth-list {
+/* The taller depth and camera cards can outgrow a short window: cap and scroll. */
+.depth-list,
+.camera-list {
   max-height: calc(100dvh - 110px);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(237, 241, 228, 0.2) transparent;
 }
-.depth-list::-webkit-scrollbar {
+.depth-list::-webkit-scrollbar,
+.camera-list::-webkit-scrollbar {
   width: 4px;
 }
-.depth-list::-webkit-scrollbar-thumb {
+.depth-list::-webkit-scrollbar-thumb,
+.camera-list::-webkit-scrollbar-thumb {
   border-radius: 2px;
   background: rgba(237, 241, 228, 0.2);
 }
-.depth-list::-webkit-scrollbar-track {
+.depth-list::-webkit-scrollbar-track,
+.camera-list::-webkit-scrollbar-track {
   background: transparent;
 }
 /* Each section sits in its own quiet card: hairline border, ink tint, one
    small radius, label over a left-aligned column of options. */
 .surfaces-group,
-.depth-group {
+.depth-group,
+.camera-group {
   display: grid;
   gap: 1px;
   justify-items: stretch;
   min-width: 128px;
   padding: 6px 9px 5px;
 }
-.depth-group {
+.depth-group,
+.camera-group {
   gap: 2px;
   padding: 8px 10px 6px;
   border: 1px solid rgba(237, 241, 228, 0.1);
@@ -378,19 +394,23 @@ body.ready #scene {
 }
 .surfaces button:focus-visible,
 .depth button:focus-visible,
-.depth input:focus-visible {
+.depth input:focus-visible,
+.camera button:focus-visible,
+.camera input:focus-visible {
   outline: 1px solid rgba(138, 167, 122, 0.6);
   outline-offset: 2px;
 }
 
 /* Depth sliders: label and value on one line, hairline track underneath. */
-.depth-row {
+.depth-row,
+.camera-row {
   display: grid;
   gap: 2px;
   padding: 4px 0;
   cursor: pointer;
 }
-.depth-row span {
+.depth-row span,
+.camera-row span {
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -398,11 +418,13 @@ body.ready #scene {
   letter-spacing: 0.06em;
   color: rgba(237, 241, 228, 0.45);
 }
-.depth-row b {
+.depth-row b,
+.camera-row b {
   font-weight: 500;
   color: rgba(237, 241, 228, 0.72);
 }
-.depth-row input[type='range'] {
+.depth-row input[type='range'],
+.camera-row input[type='range'] {
   appearance: none;
   -webkit-appearance: none;
   /* 24 px tall input so the whole row is a comfortable touch target; the
@@ -414,12 +436,14 @@ body.ready #scene {
   background: transparent;
   cursor: pointer;
 }
-.depth-row input[type='range']::-webkit-slider-runnable-track {
+.depth-row input[type='range']::-webkit-slider-runnable-track,
+.camera-row input[type='range']::-webkit-slider-runnable-track {
   height: 2px;
   border-radius: 1px;
   background: rgba(237, 241, 228, 0.18);
 }
-.depth-row input[type='range']::-webkit-slider-thumb {
+.depth-row input[type='range']::-webkit-slider-thumb,
+.camera-row input[type='range']::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
   width: 12px;
@@ -429,26 +453,30 @@ body.ready #scene {
   border-radius: 50%;
   background: rgba(138, 167, 122, 0.9);
 }
-.depth-row input[type='range']::-moz-range-track {
+.depth-row input[type='range']::-moz-range-track,
+.camera-row input[type='range']::-moz-range-track {
   height: 2px;
   border-radius: 1px;
   background: rgba(237, 241, 228, 0.18);
 }
-.depth-row input[type='range']::-moz-range-thumb {
+.depth-row input[type='range']::-moz-range-thumb,
+.camera-row input[type='range']::-moz-range-thumb {
   width: 12px;
   height: 12px;
   border: 0;
   border-radius: 50%;
   background: rgba(138, 167, 122, 0.9);
 }
-/* Randomize all five sliders at once; sits at the foot of the depth card. */
-.depth-randomize {
+/* Randomize all sliders at once; sits at the foot of the depth card. */
+.depth-randomize,
+.camera-reset {
   min-height: 40px;
   margin-top: 2px;
   padding: 10px 0;
   text-align: left;
 }
-.depth-randomize:hover {
+.depth-randomize:hover,
+.camera-reset:hover {
   color: rgba(237, 241, 228, 0.7);
 }
 

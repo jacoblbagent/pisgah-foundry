@@ -19,8 +19,8 @@
         window.__errors.push(String((e && e.message) || e));
       });
     </script>
-    <script type="module" crossorigin src="./assets/index-BrGHTHD9.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-B_3IdRiy.css">
+    <script type="module" crossorigin src="./assets/index-BrdXQbMS.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CyFTZJh_.css">
   </head>
   <body>
     <div id="stage">
@@ -93,8 +93,51 @@
         </nav>
       </header>
 
-      <!-- TEMPORARY: depth controls and surface picker, bottom right -->
+      <!-- TEMPORARY: camera, depth controls and surface picker, bottom right -->
       <div class="dock">
+        <div class="camera" role="group" aria-label="Camera">
+          <button type="button" class="camera-toggle" aria-expanded="false" aria-controls="camera-list">
+            <span>camera</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+          </button>
+          <div class="camera-list" id="camera-list">
+            <div class="camera-group">
+              <label class="camera-row">
+                <span>yaw <b data-camera-val="yaw"></b></span>
+                <input type="range" data-camera="yaw" min="-1.2" max="1.2" step="0.002" />
+              </label>
+              <label class="camera-row">
+                <span>pitch <b data-camera-val="pitch"></b></span>
+                <input type="range" data-camera="pitch" min="-1.2" max="0.4" step="0.002" />
+              </label>
+              <label class="camera-row">
+                <span>roll <b data-camera-val="roll"></b></span>
+                <input type="range" data-camera="roll" min="-0.6" max="0.6" step="0.002" />
+              </label>
+              <label class="camera-row">
+                <span>fov <b data-camera-val="fov"></b></span>
+                <input type="range" data-camera="fov" min="25" max="90" step="1" />
+              </label>
+              <label class="camera-row">
+                <span>altitude <b data-camera-val="altitude"></b></span>
+                <input type="range" data-camera="altitude" min="10" max="400" step="1" />
+              </label>
+              <label class="camera-row">
+                <span>speed <b data-camera-val="speed"></b></span>
+                <input type="range" data-camera="speed" min="0" max="30" step="0.1" />
+              </label>
+              <label class="camera-row">
+                <span>wander <b data-camera-val="wander"></b></span>
+                <input type="range" data-camera="wander" min="0" max="60" step="1" />
+              </label>
+              <label class="camera-row">
+                <span>bob <b data-camera-val="bob"></b></span>
+                <input type="range" data-camera="bob" min="0" max="3" step="0.1" />
+              </label>
+              <button type="button" class="camera-reset">reset</button>
+            </div>
+          </div>
+        </div>
         <div class="depth" role="group" aria-label="Depth fade">
           <button type="button" class="depth-toggle" aria-expanded="false" aria-controls="depth-list">
             <span>depth</span>
