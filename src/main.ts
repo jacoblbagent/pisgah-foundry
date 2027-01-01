@@ -28,15 +28,15 @@ interface Chunk {
   count: number;
   meshes: Partial<Record<MeshKind, THREE.Mesh>>;
   occluder: THREE.Mesh | null;
-  bornAt: number; // performance.now() when the chunk streamed in; drives its fade-in
+  bornAt: number; // performance.now() in seconds when the chunk streamed in; drives its fade-in
 }
 
-// A streamed-in chunk fades up over this long instead of popping in whole.
-const CHUNK_FADE_MS = 2200;
-function chunkFade(bornAt: number): number {
-  const t = Math.min(1, Math.max(0, (performance.now() - bornAt) / CHUNK_FADE_MS));
-  return t * t * (3 - 2 * t);
-}
+// A streamed-in chunk fades up over this long instead of popping in whole. The
+// fade runs in the shaders from a per-vertex aBirth attribute and the shared
+// uNow clock: all chunks share one material, and three.js only uploads
+// material uniforms when the material changes, so a per-chunk uniform (set in
+// onBeforeRender) would apply the first-drawn chunk's value to every chunk.
+const CHUNK_FADE_S = 2.2;
 
 interface PfCounts {
   seed: number;
@@ -110,7 +110,9 @@ const scene = new THREE.Scene();
 const INK = new THREE.Color('#0b1310');
 // Sun-warmed backdrop the ink shifts toward as the scroll suns the ridge.
 const SUN_INK = new THREE.Color('#1a1509');
-scene.background = INK;
+// Own colour instance: readScroll lerps scene.background between INK and
+// SUN_INK, and scene.background must not alias INK or the base colour drifts.
+scene.background = INK.clone();
 
 const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 1, 6000);
 camera.rotation.order = 'YXZ';
@@ -194,8 +196,9 @@ const material = new THREE.ShaderMaterial({
     uColEcho: { value: new THREE.Color('#d9dfcb') },
     // Sun cast 0..1, driven by page scroll: warms and saturates the dots.
     uSun: { value: 0 },
-    // Per-chunk fade-in, set in each chunk's onBeforeRender (0..1).
-    uFade: { value: 1 },
+    // Wall-clock seconds for the per-chunk fade-in (aBirth attribute), so it
+    // keeps running even when the flight is frozen (prefers-reduced-motion).
+    uNow: { value: 0 },
   },
   vertexShader: /* glsl */ `
     uniform float uTime;
@@ -218,9 +221,10 @@ const material = new THREE.ShaderMaterial({
     uniform vec3 uColScan;
     uniform vec3 uColEcho;
     uniform float uSun;
-    uniform float uFade;
+    uniform float uNow;
 
     attribute float aSize;
+    attribute float aBirth;
     attribute float aElev;
     attribute float aTone;
     attribute float aRand;
@@ -308,7 +312,9 @@ const material = new THREE.ShaderMaterial({
       vColor = c * (1.0 + scan * 0.7) * mix(0.75, 0.88, uSun);
       // Thinned points carry the weight of the ones they stand in for.
       float comp = clamp(1.0 / max(keep, 0.125), 1.0, 8.0);
-      vAlpha = clamp((vAlpha + scan * 0.22) * comp, 0.0, 1.0) * uFade;
+      // Fade a freshly streamed chunk up over CHUNK_FADE_S instead of popping in.
+      float born = smoothstep(0.0, ${CHUNK_FADE_S.toFixed(1)}, uNow - aBirth);
+      vAlpha = clamp((vAlpha + scan * 0.22) * comp, 0.0, 1.0) * born;
 
       gl_Position = projectionMatrix * mv;
     }
@@ -340,7 +346,7 @@ const surfaceUniforms = {
   uColPeak: { value: new THREE.Color('#e2e8c9') },
   uColScan: { value: new THREE.Color('#f6e8ba') },
   uSun: { value: 0 },
-  uFade: { value: 1 },
+  uNow: { value: 0 },
 };
 
 const surfaceVertexShader = /* glsl */ `
@@ -351,10 +357,11 @@ const surfaceVertexShader = /* glsl */ `
   uniform vec3 uColPeak;
   uniform vec3 uColScan;
   uniform float uSun;
-  uniform float uFade;
+  uniform float uNow;
 
   attribute float aElev;
   attribute float aTone;
+  attribute float aBirth;
 
   varying vec3 vColor;
   varying float vAlpha;
@@ -394,7 +401,7 @@ const surfaceVertexShader = /* glsl */ `
     vElev = aElev;
     // Steepness from the shading normal: 0 on flat ground, rising with slope.
     vSlope = 1.0 - clamp(n.y, 0.0, 1.0);
-    vAlpha = (1.0 - smoothstep(1100.0, 2500.0, dist)) * smoothstep(8.0, 42.0, dist) * uFade;
+    vAlpha = (1.0 - smoothstep(1100.0, 2500.0, dist)) * smoothstep(8.0, 42.0, dist) * smoothstep(0.0, ${CHUNK_FADE_S.toFixed(1)}, uNow - aBirth);
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -583,11 +590,10 @@ function applySurface(ch: Chunk): void {
     const mesh = new THREE.Mesh(geometry, kind === 'wire' ? wireMaterial : solidMaterial);
     mesh.frustumCulled = false;
     mesh.visible = false;
-    // Fade this chunk's mesh up with the rest of its chunk (drawn before the
-    // shared surface material is bound, so setting the uniform per draw is safe).
-    mesh.onBeforeRender = () => {
-      surfaceUniforms.uFade.value = chunkFade(ch.bornAt);
-    };
+    // Same fade-in as the chunk's dots: the shared surface material reads
+    // aBirth per vertex against the uNow clock.
+    const vertexCount = geometry.getAttribute('position').count;
+    geometry.setAttribute('aBirth', new THREE.BufferAttribute(new Float32Array(vertexCount).fill(ch.bornAt), 1));
     scene.add(mesh);
     ch.meshes[kind] = mesh;
   }
@@ -637,16 +643,15 @@ function addChunk(k: number): void {
   if (!h) return;
   const { geometry, count } = buildChunk(h, SEED, k, FLIGHT.startZ);
   addCanopyAttribute(geometry, h);
+  // Stream in gradually: the chunk fades up over CHUNK_FADE_S from its aBirth
+  // timestamp instead of popping in whole (see CHUNK_FADE_S for why this is an
+  // attribute and not a per-chunk uniform).
+  const bornAt = performance.now() / 1000;
+  geometry.setAttribute('aBirth', new THREE.BufferAttribute(new Float32Array(count).fill(bornAt), 1));
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
   scene.add(points);
-  const ch: Chunk = { k, points, geometry, count, meshes: {}, occluder: null, bornAt: performance.now() };
-  // Stream in gradually: the chunk fades up over CHUNK_FADE_MS instead of
-  // popping in whole. All point chunks share `material`, so the fade is set
-  // per draw in onBeforeRender.
-  points.onBeforeRender = () => {
-    material.uniforms.uFade.value = chunkFade(ch.bornAt);
-  };
+  const ch: Chunk = { k, points, geometry, count, meshes: {}, occluder: null, bornAt };
   chunks.set(k, ch);
   totalPoints += count;
   applySurface(ch);
@@ -819,6 +824,7 @@ function applyCamera(dt: number): void {
 // the ridge into golden sunlight (uSun, locked to scroll progress), and the
 // contact panel fades in over the second half.
 const contactPanel = required<HTMLElement>('.contact-panel');
+const sunGlow = required<HTMLElement>('.sun-glow');
 let scrollP = 0;
 let lastSun = -1;
 function readScroll(): void {
@@ -834,7 +840,10 @@ function readScroll(): void {
   if (sun !== lastSun) {
     material.uniforms.uSun.value = sun;
     surfaceUniforms.uSun.value = sun;
-    stage.style.setProperty('--sun', String(sun));
+    // Opacity set on the glow layer itself rather than a custom property on
+    // #stage: a --sun change there invalidates the style of the whole stage
+    // subtree (canvas, veil, header, dock) on every scroll event.
+    sunGlow.style.opacity = String(sun);
     (scene.background as THREE.Color).copy(INK).lerp(SUN_INK, sun);
     lastSun = sun;
   }
@@ -850,6 +859,11 @@ const clock = new THREE.Clock();
 function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (!reduceMotion) state.t += dt;
+  // Wall clock for the per-chunk fade-in; same value for every chunk, so the
+  // once-per-material uniform upload still covers all of them.
+  const now = performance.now() / 1000;
+  material.uniforms.uNow.value = now;
+  surfaceUniforms.uNow.value = now;
   applyCamera(dt);
   if (renderer) renderer.render(scene, camera);
   requestAnimationFrame(frame);

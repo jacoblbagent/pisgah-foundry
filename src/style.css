@@ -98,8 +98,8 @@ body.ready #scene {
 }
 
 /* Golden sun wash over the top-right of the ridge, baked with the same
-   white-noise dither as the veil (tools/veil_bake.py). Faded in by
-   src/main.ts as the scroll suns the terrain: --sun runs 0..1. */
+   white-noise dither as the veil (tools/veil_bake.py). src/main.ts sets its
+   opacity inline, locked to scroll progress (0..1). */
 .sun-glow {
   position: absolute;
   inset: 0;
@@ -108,7 +108,7 @@ body.ready #scene {
   background-size: 100% 100%;
   background-repeat: no-repeat;
   mix-blend-mode: screen;
-  opacity: var(--sun, 0);
+  opacity: 0;
 }
 
 .grain {
