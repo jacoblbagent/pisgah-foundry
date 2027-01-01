@@ -1,3 +1,6 @@
 node_modules
 .DS_Store
 *.log
+
+# bulk lidar downloads (tools/lidar-bake.py caches here)
+lidar-src/

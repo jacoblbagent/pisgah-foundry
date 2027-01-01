@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Pisgah Foundry: AI solutions for companies. Landing page with a procedural lidar terrain.",
+  "description": "Pisgah Foundry: AI solutions for companies. Landing page with a lidar point-cloud terrain of Mount Pisgah, NC.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

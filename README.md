@@ -1,6 +1,6 @@
 # Pisgah Foundry
 
-Landing page for Pisgah Foundry, a company that designs AI solutions for companies. The hero is a full-screen procedural lidar point cloud of Appalachian ridges, flown by a slow drone.
+Landing page for Pisgah Foundry, a company that designs AI solutions for companies. The hero is a full-screen lidar point cloud of the Mount Pisgah ridge in Haywood and Buncombe counties, North Carolina, flown by a slow drone.
 
 **Live:** https://jacoblbagent.github.io/pisgah-foundry/
 
@@ -19,26 +19,45 @@ Local permanent serve (registered as "Pisgah Foundry" in the Hermes web UI Proje
 
 - Vite 6 + Three.js r170, plain JavaScript modules, no framework.
 - Fonts bundled locally: Instrument Sans (UI). No CDN.
-- Procedural everything: seeded 2D simplex noise (`src/noise.js`), ridged multifractal heightfield with domain warp, smoothed crests and per-octave rotation (`src/terrain.js`), streamed as jittered grid point-cloud chunks rendered with a custom-shaded `THREE.Points` material (`src/main.js`).
+- Real terrain: heights, canopy depth and local relief are baked from USGS lidar (`tools/lidar-bake.py`) into two PNGs under `public/data/`, streamed as jittered grid point-cloud chunks rendered with a custom-shaded `THREE.Points` material (`src/main.js`).
+
+## Lidar sources
+
+The two OpenTopography datasets the terrain comes from gate their downloads behind an academic login, so the bake pulls the same surveys from the public USGS copies:
+
+- **2017 NC Phase 5 lidar** (OpenTopography `NC_Phase5_Buncombe_2017`, USGS 3DEP) sets the ground. The bake reads the 3DEP bare-earth DEM of project `NC_Phase5_2018_A18` through the 3DEPElevation image service at 5.2 m/px. The strip is 8.35 km wide and 20.9 km long, lon -82.80 to -82.712, lat 35.325 to 35.505: Mount Pisgah (1742 m) sits inside it.
+- **2005 NC Floodplain Mapping Program Phase 3** (OpenTopography NOAA 5011) comes down as the 30 `NC_PHASE3_2005` LAZ tiles over the strip, 70.8 M returns at 0.23 pts/m^2. All returns give the canopy top (max return minus ground, mean 16.9 m); the ground class is a cross-check on the 2017 surface (rms 0.9 m, bias +0.06 m).
+
+Bake outputs (10.43 m/px, 800 x 2000):
+
+```
+public/data/pisgah-lidar.png    R,G = 16-bit ground elevation, 600..1800 m
+                                B   = local-relief tone, 0 valley floor to 255 crest
+public/data/pisgah-canopy.png   8-bit canopy depth, 0..25.5 m
+```
+
+Re-run `python3 tools/lidar-bake.py` (needs numpy, pillow, tifffile, laspy, lazrs, pyproj). The DEM and tiles cache in `lidar-src/`, which is git-ignored. The download is roughly 430 MB and the USGS tile host rate-limits after a burst; the script retries and skips tiles it cannot fetch.
 
 ## Layout
 
 ```
-index.html            markup: brand, contact icon buttons, hero statement
-src/main.js           renderer, lidar shader, drone flight, loop seam
-src/terrain.js        seeded height function + point cloud chunk builder
-src/noise.js          seeded 2D simplex noise
+index.html            markup: brand, contact icon buttons, surfaces menu
+src/main.js           renderer, lidar shaders, drone flight, loop fade
+src/terrain.js        baked lidar field loader + point cloud chunk builder
 src/style.css         layout, veil, grain, typography, responsive rules
 src/assets/fonts/     Instrument Sans + JetBrains Mono woff2
+tools/lidar-bake.py   fetch USGS lidar, bake the height/tone/canopy PNGs
+public/data/          baked lidar PNGs (copied to docs/data on build)
 docs/                 built site, served by GitHub Pages and the local start script
 ```
 
 ## Behaviour
 
-- The drone cruises toward -Z at 6.2 units/s, altitude-following the heightfield with a raised look-ahead so it clears the next ridge, plus a slow bob and slow yaw/pitch/roll drift.
+- The drone cruises toward -Z at 6.2 units/s, altitude-following the ridge with a raised look-ahead so it clears the next crest, plus a slow bob and slow yaw/pitch/roll drift. One world unit is one native 5.22 m DEM pixel.
 - Camera view is tilted: the deck leans to the right (roll +3.5 deg) and the nose is pushed down (pitch -0.29 rad) so the surface rises toward the viewer.
-- A warm lidar sweep band with a bright leading edge runs ahead of the drone; points are colored by elevation (deep pine hollows to pale lichen crests) and point size follows elevation and distance.
-- Endless procedural terrain: the heightfield is sampled in 420-unit chunks generated ahead of the drone and dropped behind it (5 to 7 chunks resident, ~520-740k points), so the flight never loops or re-sees a ridge. A fresh seed is chosen on every load; `?seed=<n>` pins a reproducible run. The seed drives the whole heightfield, so each visit gets new mountains with the same character.
+- A warm lidar sweep band with a bright leading edge runs ahead of the drone; points are colored by local relief (deep pine hollows to pale lichen crests) and point size follows relief and distance. Part of the cloud (42% of points where the 2005 canopy is deeper than 0.8 m) rides a tree top above the ground, which is what the "lidar canopy" view colors.
+- The flight covers z -800 to -2900 of the strip, the Mount Pisgah massif rising from 900 m to the 1742 m summit; at the south end the hero dips to ink, jumps back to the north end and fades in. Chunks are still built 420 units ahead and dropped behind (5 to 7 resident, ~750k points).
+- `?seed=<n>` only changes the point-lattice jitter; the mountains are the real ones either way.
 - The bottom-right surfaces menu groups the views into mesh (solid terrain, wireframe, faceted), lidar (lidar dots, lidar canopy, lidar echo) and topology (contour lines, elevation bands, slope shading); the pick persists in `localStorage`.
 - Top-right call and email buttons are placeholders (`href="#"`, click prevented). Replace the hrefs and remove `data-placeholder` when real contacts exist.
 - `prefers-reduced-motion` freezes the flight; the mouse does not affect the camera.
