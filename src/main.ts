@@ -118,10 +118,11 @@ const FLIGHT = {
 // Camera dials (temporary): the base pose the flight adds its gentle wobble
 // to, plus lens, altitude, cruise speed, lateral wander and bob amount. The
 // menu to the left of depth edits these; the flight reads them every frame.
-type CameraKey = 'yaw' | 'pitch' | 'roll' | 'fov' | 'altitude' | 'speed' | 'wander' | 'bob';
+type CameraKey = 'yaw' | 'pitch' | 'roll' | 'fov' | 'altitude' | 'speed' | 'wander' | 'bob' | 'whoosh' | 'ramp';
 const CAMERA_DEFAULTS: Record<CameraKey, number> = {
   yaw: 0.19, pitch: -0.34, roll: 0.062, fov: 52,
   altitude: 94, speed: 6.2, wander: 26, bob: 1,
+  whoosh: 14, ramp: 1.7,
 };
 const cam: Record<CameraKey, number> = { ...CAMERA_DEFAULTS };
 
@@ -141,9 +142,10 @@ const state = {
 const RUSH = {
   impulse: 0, // eased output, follows target; multiplies speed and lens
   target: 0, // set by scroll steps, decays on its own
-  maxBoost: 14, // speed multiplier at full impulse, on top of the cruise
+  // The whoosh and whoosh ramp sliders in the camera panel write these.
+  maxBoost: CAMERA_DEFAULTS.whoosh, // speed multiplier at full impulse, on top of the cruise
   gain: 2.2, // target added per unit of scroll progress
-  rise: 1.7, // per-second ease toward the target (the whoosh ramp)
+  rise: CAMERA_DEFAULTS.ramp, // per-second ease toward the target (the whoosh ramp)
   decay: 0.9, // per-second exponential decay of the target
   fovKick: 8, // degrees added at full impulse
 };
@@ -920,7 +922,7 @@ document.addEventListener('keydown', (e) => {
 // Sliders for the flight's base pose and motion, in the panel to the left of
 // depth. Values are not persisted (reload returns to the flight defaults);
 // reset returns to the flight defaults.
-const CAMERA_KEYS: CameraKey[] = ['yaw', 'pitch', 'roll', 'fov', 'altitude', 'speed', 'wander', 'bob'];
+const CAMERA_KEYS: CameraKey[] = ['yaw', 'pitch', 'roll', 'fov', 'altitude', 'speed', 'wander', 'bob', 'whoosh', 'ramp'];
 const CAMERA_RANGE: Record<CameraKey, [number, number]> = {
   yaw: [-1.2, 1.2],
   pitch: [-1.2, 0.4],
@@ -930,10 +932,13 @@ const CAMERA_RANGE: Record<CameraKey, [number, number]> = {
   speed: [0, 30],
   wander: [0, 60],
   bob: [0, 3],
+  whoosh: [0, 40],
+  ramp: [0.3, 6],
 };
 const CAMERA_STEP: Record<CameraKey, number> = {
   yaw: 0.002, pitch: 0.002, roll: 0.002, fov: 1,
   altitude: 1, speed: 0.1, wander: 1, bob: 0.1,
+  whoosh: 1, ramp: 0.1,
 };
 
 function applyCameraSettings(): void {
@@ -944,6 +949,10 @@ function applyCameraSettings(): void {
     // snap to the slider step and trim float noise (0.19000000000000003).
     cam[k] = Number((Math.round(clamped / step) * step).toFixed(3));
   }
+  // The whoosh sliders drive the scroll surge: peak speed boost and how fast
+  // the impulse eases toward the scroll target (the whoosh ramp).
+  RUSH.maxBoost = cam.whoosh;
+  RUSH.rise = cam.ramp;
   camera.fov = responsiveFov();
   camera.updateProjectionMatrix();
   for (const input of document.querySelectorAll<HTMLInputElement>('[data-camera]')) {
