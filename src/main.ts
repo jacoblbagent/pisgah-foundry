@@ -144,6 +144,9 @@ const material = new THREE.ShaderMaterial({
     uNearFade: { value: new THREE.Vector2(8, 42) }, // x..y world units, alpha ramps in
     uFarFade: { value: new THREE.Vector2(1100, 2500) }, // x..y world units, alpha ramps out
     uSizeGain: { value: 330 }, // dot size at distance: aSize * gain / dist
+    uSizeMin: { value: 1.6 }, // smallest dot, px before pixel ratio
+    uSizeMax: { value: 9.0 }, // largest dot, px before pixel ratio
+    uSizeNear: { value: 34.0 }, // closest distance the perspective size ramps to
     uColLow: { value: new THREE.Color('#2d6b57') },
     uColMid: { value: new THREE.Color('#558a68') },
     uColHigh: { value: new THREE.Color('#9cb987') },
@@ -161,6 +164,9 @@ const material = new THREE.ShaderMaterial({
     uniform vec2 uNearFade;
     uniform vec2 uFarFade;
     uniform float uSizeGain;
+    uniform float uSizeMin;
+    uniform float uSizeMax;
+    uniform float uSizeNear;
     uniform vec3 uColLow;
     uniform vec3 uColMid;
     uniform vec3 uColHigh;
@@ -206,9 +212,9 @@ const material = new THREE.ShaderMaterial({
 
       // LiDAR returns are small: a couple of pixels far out, soft discs up close.
       // Raw echo mode shrinks them to pinpoint returns.
-      float size = aSize * uPixelRatio * (uSizeGain / max(dist, 34.0));
+      float size = aSize * uPixelRatio * (uSizeGain / max(dist, uSizeNear));
       if (uPointMode > 1.5) size *= 0.72;
-      gl_PointSize = clamp(size, 1.6 * uPixelRatio, 9.0 * uPixelRatio);
+      gl_PointSize = clamp(size, uSizeMin * uPixelRatio, uSizeMax * uPixelRatio);
 
       // Colour ramp depends on the lidar style: local relief (deep pine in
       // the hollows, lichen on the crests), canopy depth (dark ground to pale
@@ -792,15 +798,25 @@ document.addEventListener('keydown', (e) => {
 // the left of the surfaces menu. Values persist in localStorage; the defaults
 // are the constants the shader used before these controls existed.
 const DEPTH_KEY = 'pf-depth';
-type DepthKey = 'near0' | 'near1' | 'far0' | 'far1' | 'gain';
-const DEPTH_KEYS: DepthKey[] = ['near0', 'near1', 'far0', 'far1', 'gain'];
-const DEPTH_DEFAULTS: Record<DepthKey, number> = { near0: 8, near1: 42, far0: 1100, far1: 2500, gain: 330 };
+type DepthKey = 'near0' | 'near1' | 'far0' | 'far1' | 'gain' | 'sizeMin' | 'sizeMax' | 'nearDist';
+const DEPTH_KEYS: DepthKey[] = ['near0', 'near1', 'far0', 'far1', 'gain', 'sizeMin', 'sizeMax', 'nearDist'];
+const DEPTH_DEFAULTS: Record<DepthKey, number> = {
+  near0: 8, near1: 42, far0: 1100, far1: 2500, gain: 330,
+  sizeMin: 1.6, sizeMax: 9, nearDist: 34,
+};
 const DEPTH_RANGE: Record<DepthKey, [number, number]> = {
   near0: [0, 400],
   near1: [0, 600],
   far0: [200, 5000],
   far1: [200, 5000],
   gain: [60, 1200],
+  sizeMin: [0.5, 4],
+  sizeMax: [2, 16],
+  nearDist: [1, 300],
+};
+const DEPTH_STEP: Record<DepthKey, number> = {
+  near0: 1, near1: 1, far0: 10, far1: 10, gain: 10,
+  sizeMin: 0.1, sizeMax: 0.5, nearDist: 1,
 };
 
 function loadDepth(): Record<DepthKey, number> {
@@ -824,14 +840,24 @@ const depth = loadDepth();
 function applyDepth(): void {
   for (const k of DEPTH_KEYS) {
     const [lo, hi] = DEPTH_RANGE[k];
-    depth[k] = Math.round(Math.min(hi, Math.max(lo, depth[k])));
+    const step = DEPTH_STEP[k];
+    const clamped = Math.min(hi, Math.max(lo, depth[k]));
+    // snap to the slider step and trim float noise (0.30000000000000004).
+    depth[k] = Number((Math.round(clamped / step) * step).toFixed(2));
   }
   // smoothstep is undefined when edge0 >= edge1: keep each fade pair ordered.
   if (depth.near0 >= depth.near1) depth.near1 = Math.min(DEPTH_RANGE.near1[1], depth.near0 + 1);
   if (depth.far0 >= depth.far1) depth.far1 = Math.min(DEPTH_RANGE.far1[1], depth.far0 + 1);
+  // clamp() needs min < max: keep at least one step between the size bounds.
+  if (depth.sizeMin > depth.sizeMax - DEPTH_STEP.sizeMax) {
+    depth.sizeMin = Math.max(DEPTH_RANGE.sizeMin[0], depth.sizeMax - DEPTH_STEP.sizeMax);
+  }
   material.uniforms.uNearFade.value.set(depth.near0, depth.near1);
   material.uniforms.uFarFade.value.set(depth.far0, depth.far1);
   material.uniforms.uSizeGain.value = depth.gain;
+  material.uniforms.uSizeMin.value = depth.sizeMin;
+  material.uniforms.uSizeMax.value = depth.sizeMax;
+  material.uniforms.uSizeNear.value = depth.nearDist;
   for (const input of document.querySelectorAll<HTMLInputElement>('[data-depth]')) {
     const k = input.dataset.depth as DepthKey;
     if (input.value !== String(depth[k])) input.value = String(depth[k]);
@@ -888,6 +914,9 @@ depthRandomize.addEventListener('click', () => {
   depth.far0 = Math.round(rnd(200, 4000) / 10) * 10;
   depth.far1 = Math.round(Math.min(DEPTH_RANGE.far1[1], depth.far0 + rnd(200, 2500)) / 10) * 10;
   depth.gain = Math.round(rnd(80, 1100) / 10) * 10;
+  depth.sizeMin = Math.round(rnd(0.5, 4) * 10) / 10;
+  depth.sizeMax = Math.round(rnd(2, 16) * 2) / 2;
+  depth.nearDist = Math.round(rnd(1, 300));
   applyDepth();
 });
 document.addEventListener('pointerdown', (e) => {
