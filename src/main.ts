@@ -28,6 +28,14 @@ interface Chunk {
   count: number;
   meshes: Partial<Record<MeshKind, THREE.Mesh>>;
   occluder: THREE.Mesh | null;
+  bornAt: number; // performance.now() when the chunk streamed in; drives its fade-in
+}
+
+// A streamed-in chunk fades up over this long instead of popping in whole.
+const CHUNK_FADE_MS = 2200;
+function chunkFade(bornAt: number): number {
+  const t = Math.min(1, Math.max(0, (performance.now() - bornAt) / CHUNK_FADE_MS));
+  return t * t * (3 - 2 * t);
 }
 
 interface PfCounts {
@@ -186,6 +194,8 @@ const material = new THREE.ShaderMaterial({
     uColEcho: { value: new THREE.Color('#d9dfcb') },
     // Sun cast 0..1, driven by page scroll: warms and saturates the dots.
     uSun: { value: 0 },
+    // Per-chunk fade-in, set in each chunk's onBeforeRender (0..1).
+    uFade: { value: 1 },
   },
   vertexShader: /* glsl */ `
     uniform float uTime;
@@ -208,6 +218,7 @@ const material = new THREE.ShaderMaterial({
     uniform vec3 uColScan;
     uniform vec3 uColEcho;
     uniform float uSun;
+    uniform float uFade;
 
     attribute float aSize;
     attribute float aElev;
@@ -297,7 +308,7 @@ const material = new THREE.ShaderMaterial({
       vColor = c * (1.0 + scan * 0.7) * mix(0.75, 0.88, uSun);
       // Thinned points carry the weight of the ones they stand in for.
       float comp = clamp(1.0 / max(keep, 0.125), 1.0, 8.0);
-      vAlpha = clamp((vAlpha + scan * 0.22) * comp, 0.0, 1.0);
+      vAlpha = clamp((vAlpha + scan * 0.22) * comp, 0.0, 1.0) * uFade;
 
       gl_Position = projectionMatrix * mv;
     }
@@ -329,6 +340,7 @@ const surfaceUniforms = {
   uColPeak: { value: new THREE.Color('#e2e8c9') },
   uColScan: { value: new THREE.Color('#f6e8ba') },
   uSun: { value: 0 },
+  uFade: { value: 1 },
 };
 
 const surfaceVertexShader = /* glsl */ `
@@ -339,6 +351,7 @@ const surfaceVertexShader = /* glsl */ `
   uniform vec3 uColPeak;
   uniform vec3 uColScan;
   uniform float uSun;
+  uniform float uFade;
 
   attribute float aElev;
   attribute float aTone;
@@ -381,7 +394,7 @@ const surfaceVertexShader = /* glsl */ `
     vElev = aElev;
     // Steepness from the shading normal: 0 on flat ground, rising with slope.
     vSlope = 1.0 - clamp(n.y, 0.0, 1.0);
-    vAlpha = (1.0 - smoothstep(1100.0, 2500.0, dist)) * smoothstep(8.0, 42.0, dist);
+    vAlpha = (1.0 - smoothstep(1100.0, 2500.0, dist)) * smoothstep(8.0, 42.0, dist) * uFade;
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -570,6 +583,11 @@ function applySurface(ch: Chunk): void {
     const mesh = new THREE.Mesh(geometry, kind === 'wire' ? wireMaterial : solidMaterial);
     mesh.frustumCulled = false;
     mesh.visible = false;
+    // Fade this chunk's mesh up with the rest of its chunk (drawn before the
+    // shared surface material is bound, so setting the uniform per draw is safe).
+    mesh.onBeforeRender = () => {
+      surfaceUniforms.uFade.value = chunkFade(ch.bornAt);
+    };
     scene.add(mesh);
     ch.meshes[kind] = mesh;
   }
@@ -622,7 +640,13 @@ function addChunk(k: number): void {
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
   scene.add(points);
-  const ch: Chunk = { k, points, geometry, count, meshes: {}, occluder: null };
+  const ch: Chunk = { k, points, geometry, count, meshes: {}, occluder: null, bornAt: performance.now() };
+  // Stream in gradually: the chunk fades up over CHUNK_FADE_MS instead of
+  // popping in whole. All point chunks share `material`, so the fade is set
+  // per draw in onBeforeRender.
+  points.onBeforeRender = () => {
+    material.uniforms.uFade.value = chunkFade(ch.bornAt);
+  };
   chunks.set(k, ch);
   totalPoints += count;
   applySurface(ch);

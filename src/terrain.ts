@@ -12,9 +12,9 @@ export const WORLD = {
   xMin: -800,
   xMax: 800,
   step: 2.5, // point-grid spacing, world units (13 m)
-  chunkLen: 420, // z-length of one point-cloud chunk (multiple of step)
-  lookBehind: 1, // chunks kept behind the drone
-  lookAhead: 4, // chunks kept ahead of the drone
+  chunkLen: 140, // z-length of one point-cloud chunk (multiple of step)
+  lookBehind: 2, // chunks kept behind the drone
+  lookAhead: 12, // chunks kept ahead of the drone
   // Baked lidar field: 800 x 2000 cells, 2 world units per cell.
   cell: 2,
   cols: 800,
