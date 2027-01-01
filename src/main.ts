@@ -849,9 +849,26 @@ function applyDepth(): void {
 
 const depthEl = required<HTMLElement>('.depth');
 const depthToggle = required<HTMLButtonElement>('.depth-toggle');
+// Open/closed state persists like the slider values; default closed.
+const DEPTH_OPEN_KEY = 'pf-depth-open';
+function loadOpen(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === 'true';
+  } catch {
+    return false;
+  }
+}
+function saveOpen(key: string, open: boolean): void {
+  try {
+    localStorage.setItem(key, String(open));
+  } catch {
+    // storage disabled: state just won't persist
+  }
+}
 function setDepthOpen(open: boolean): void {
   depthEl.classList.toggle('open', open);
   depthToggle.setAttribute('aria-expanded', String(open));
+  saveOpen(DEPTH_OPEN_KEY, open);
 }
 depthToggle.addEventListener('click', () => setDepthOpen(!depthEl.classList.contains('open')));
 for (const input of document.querySelectorAll<HTMLInputElement>('[data-depth]')) {
@@ -860,19 +877,35 @@ for (const input of document.querySelectorAll<HTMLInputElement>('[data-depth]'))
     applyDepth();
   });
 }
+// Randomize all five sliders within bands that still read as a mountain scene:
+// the near fade stays short, the far fade stays in front of the mist, dot size
+// stays near the default.
+const depthRandomize = required<HTMLButtonElement>('.depth-randomize');
+depthRandomize.addEventListener('click', () => {
+  const rnd = (lo: number, hi: number): number => lo + Math.random() * (hi - lo);
+  depth.near0 = Math.round(rnd(0, 40));
+  depth.near1 = Math.round(depth.near0 + rnd(10, 90));
+  depth.far0 = Math.round(rnd(500, 2200) / 10) * 10;
+  depth.far1 = Math.round(Math.min(DEPTH_RANGE.far1[1], depth.far0 + rnd(400, 1800)) / 10) * 10;
+  depth.gain = Math.round(rnd(220, 480) / 10) * 10;
+  applyDepth();
+});
 document.addEventListener('pointerdown', (e) => {
   if (!depthEl.classList.contains('open')) return;
   if (depthEl.contains(e.target as Node | null)) return;
   setDepthOpen(false);
 });
+setDepthOpen(loadOpen(DEPTH_OPEN_KEY));
 applyDepth();
 
 // ---------------------------------------------------------------- surface menu (temporary)
 const surfacesEl = required<HTMLElement>('.surfaces');
 const surfacesToggle = required<HTMLButtonElement>('.surfaces-toggle');
+const SURFACES_OPEN_KEY = 'pf-surfaces-open';
 function setSurfacesOpen(open: boolean): void {
   surfacesEl.classList.toggle('open', open);
   surfacesToggle.setAttribute('aria-expanded', String(open));
+  saveOpen(SURFACES_OPEN_KEY, open);
 }
 surfacesToggle.addEventListener('click', () => {
   setSurfacesOpen(!surfacesEl.classList.contains('open'));
@@ -886,6 +919,7 @@ document.addEventListener('pointerdown', (e) => {
   if (surfacesEl.contains(e.target as Node | null)) return;
   setSurfacesOpen(false);
 });
+setSurfacesOpen(loadOpen(SURFACES_OPEN_KEY));
 setSurface(savedSurface());
 
 // ---------------------------------------------------------------- debug hooks

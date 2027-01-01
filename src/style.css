@@ -402,6 +402,15 @@ body.ready #scene {
   border-radius: 50%;
   background: rgba(138, 167, 122, 0.9);
 }
+/* Randomize all five sliders at once; sits at the foot of the depth card. */
+.depth-randomize {
+  margin-top: 4px;
+  padding: 3px 0;
+  text-align: left;
+}
+.depth-randomize:hover {
+  color: rgba(237, 241, 228, 0.7);
+}
 
 @media (prefers-reduced-motion: reduce) {
   #scene {
