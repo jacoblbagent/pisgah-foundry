@@ -117,7 +117,10 @@ const material = new THREE.ShaderMaterial({
       vec4 wz2 = projectionMatrix * wz;
       vec2 az = (wz2.xy / wz2.w - proj.xy / proj.w) * 0.5 * uViewport;
       float cellPx = abs(ax.x * az.y - ax.y * az.x);
-      float keep = clamp(cellPx / 2.4, 0.0, 1.0);
+      // Floor the thinning at 0.45: a ridge seen edge-on projects its grid to
+      // near-zero area, and letting keep fall toward zero strips the crests
+      // bare, leaving empty space along the tops of the mountains.
+      float keep = clamp(cellPx / 2.4, 0.45, 1.0);
       float hash = fract(sin(dot(position.xz, vec2(12.9898, 78.233))) * 43758.5453);
       if (hash > keep) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -128,7 +131,7 @@ const material = new THREE.ShaderMaterial({
       // Raw echo mode shrinks them to pinpoint returns.
       float size = aSize * uPixelRatio * (330.0 / max(dist, 34.0));
       if (uPointMode > 1.5) size *= 0.72;
-      gl_PointSize = clamp(size, 1.35 * uPixelRatio, 9.0 * uPixelRatio);
+      gl_PointSize = clamp(size, 1.6 * uPixelRatio, 9.0 * uPixelRatio);
 
       // Colour ramp depends on the lidar style: local relief (deep pine in
       // the hollows, lichen on the crests), canopy depth (dark ground to pale
