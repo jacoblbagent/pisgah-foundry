@@ -203,7 +203,8 @@ const material = new THREE.ShaderMaterial({
       // Floor the thinning at 0.45: a ridge seen edge-on projects its grid to
       // near-zero area, and letting keep fall toward zero strips the crests
       // bare, leaving empty space along the tops of the mountains.
-      float keep = clamp(cellPx / 2.4, 0.45, 1.0);
+      // 0.95 trims overall density by 5%.
+      float keep = clamp(cellPx / 2.4, 0.45, 1.0) * 0.95;
       float hash = fract(sin(dot(position.xz, vec2(12.9898, 78.233))) * 43758.5453);
       if (hash > keep) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
