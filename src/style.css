@@ -72,15 +72,19 @@ body.ready #scene {
   transition: opacity 1.1s ease;
 }
 
-/* soft organic veil: lifts the ridges from the ink and keeps copy legible */
+/* soft organic veil: lifts the ridges from the ink and keeps copy legible.
+   The three gradients (warm glow top right, dark fade top and bottom, outer
+   vignette) are baked into a raster by tools/veil_bake.py: Chrome renders CSS
+   gradients with an ordered dither matrix that reads as a fine checker/moire
+   over the dark hero on 1080p (DPR 1) screens, while the baked image uses
+   white-noise dither, which breaks banding without any periodic pattern. */
 .veil {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background:
-    radial-gradient(70% 55% at 76% 6%, rgba(242, 228, 184, 0.07), transparent 62%),
-    linear-gradient(180deg, rgba(7, 13, 10, 0.62) 0%, rgba(7, 13, 10, 0) 24%, rgba(7, 13, 10, 0) 62%, rgba(6, 11, 8, 0.82) 100%),
-    radial-gradient(130% 100% at 50% 42%, transparent 52%, rgba(5, 10, 7, 0.55) 100%);
+  background-image: url('./assets/veil.png');
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
 }
 
 .grain {

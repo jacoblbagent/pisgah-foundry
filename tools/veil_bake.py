@@ -1,0 +1,76 @@
+"""Bake the hero veil overlay (src/assets/veil.png).
+
+The veil is three alpha gradients composited over the lidar canvas: a warm
+glow at the top right, a dark fade at the top and bottom, and an outer
+vignette. As a CSS background Chrome renders them with an ordered dither
+matrix, which shows up as a fine checkerboard / moire over the dark hero on
+1080p (DPR 1) screens; a raster image lets us dither with white noise instead,
+which breaks 8-bit banding without any periodic pattern.
+
+Run: python3 tools/veil_bake.py
+"""
+
+import numpy as np
+from PIL import Image
+
+W, H = 1920, 1080
+
+
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def layer(alpha, rgb):
+    return alpha, np.array(rgb, dtype=float) / 255.0
+
+
+def main():
+    y, x = np.mgrid[0:H, 0:W]
+    u = (x + 0.5) / W
+    v = (y + 0.5) / H
+
+    layers = []
+
+    # outer vignette: radial-gradient(130% 100% at 50% 42%, transparent 52%, rgba(5,10,7,.55))
+    t = np.hypot((u - 0.50) / 1.30, (v - 0.42) / 1.00)
+    layers.append(layer(0.55 * smoothstep(0.52, 1.0, t), (5, 10, 7)))
+
+    # vertical fade: rgba(7,13,10,.62) 0%, transparent 24%, transparent 62%, rgba(6,11,8,.82) 100%
+    a = np.interp(v, [0.0, 0.24, 0.62, 1.0], [0.62, 0.0, 0.0, 0.82])
+    c = np.where(
+        (v < 0.24)[..., None],
+        np.array([7, 13, 10]) / 255.0,
+        np.array([6, 11, 8]) / 255.0,
+    )
+    layers.append((a, c))
+
+    # warm glow: radial-gradient(70% 55% at 76% 6%, rgba(242,228,184,.07), transparent 62%)
+    t = np.hypot((u - 0.76) / 0.70, (v - 0.06) / 0.55)
+    layers.append(layer(0.07 * (1.0 - smoothstep(0.0, 0.62, t)), (242, 228, 184)))
+
+    # Composite the layers bottom-to-top in premultiplied space.
+    P = np.zeros((H, W, 3))
+    A = np.zeros((H, W))
+    for a, c in layers:
+        aa = a[..., None]
+        P = c * aa + P * (1.0 - aa)
+        A = a + A * (1.0 - a)
+
+    # Straight colour + alpha, quantised to 8-bit with white-noise dither
+    # (uniform +-0.5 LSB): no periodic pattern, so it reads as grain and never
+    # beats against the pixel grid.
+    rng = np.random.default_rng(1735)
+    dith = rng.random((H, W))
+    safe = np.where(A > 0, A, 1.0)[..., None]
+    straight = P / safe
+    rgb8 = np.clip(np.floor(straight * 255.0 + dith[..., None]), 0, 255)
+    a8 = np.clip(np.floor(A * 255.0 + dith), 0, 255)
+
+    out = np.dstack([rgb8, a8]).astype(np.uint8)
+    Image.fromarray(out, "RGBA").save("src/assets/veil.png", optimize=True)
+    print("src/assets/veil.png", W, "x", H)
+
+
+if __name__ == "__main__":
+    main()

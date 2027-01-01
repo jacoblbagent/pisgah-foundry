@@ -49,7 +49,9 @@ src/main.ts           renderer, lidar shaders, drone flight, loop fade
 src/terrain.ts        baked lidar field loader + point cloud chunk builder, typed interfaces
 src/style.css         layout, veil, grain, typography, responsive rules
 src/assets/fonts/     Instrument Sans + JetBrains Mono woff2
+src/assets/veil.png   hero veil overlay baked by tools/veil_bake.py
 tools/lidar-bake.py   fetch USGS lidar, bake the height/tone/canopy PNGs
+tools/veil_bake.py    bake the veil overlay (white-noise dither, no CSS-gradient dither)
 public/data/          baked lidar PNGs (copied to docs/data on build)
 docs/                 built site, served by GitHub Pages and the local start script
 ```
