@@ -751,15 +751,17 @@ function resize(): void {
 }
 
 // Dot size multiplier keyed on the short side of the window, so orientation
-// does not matter: 0.55 on phones (<=480), ramping to 1 by tablet width (768).
+// does not matter: 0.7 on phones (<=480), ramping to 1 by tablet width (768).
 // Only phone-sized viewports shrink; laptops and desktops keep the tuned sizes.
 // Sized by viewport, not user agent, and applied as a multiplier so the depth
 // sliders keep their tuned proportions on every device.
+const PHONE_DOT_SCALE = 0.7;
+
 function deviceDotScale(w: number, h: number): number {
   const short = Math.min(w, h);
-  if (short <= 480) return 0.55;
+  if (short <= 480) return PHONE_DOT_SCALE;
   if (short >= 768) return 1;
-  return 0.55 + ((short - 480) / (768 - 480)) * 0.45;
+  return PHONE_DOT_SCALE + ((short - 480) / (768 - 480)) * (1 - PHONE_DOT_SCALE);
 }
 
 // Portrait screens get a wider lens so the ridges still fill the frame; the
