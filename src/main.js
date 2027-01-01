@@ -1,21 +1,23 @@
-// Pisgah Foundry landing hero: a procedural lidar point cloud of Appalachian ridges,
-// flown by a drone at a slow, steady cruise. The terrain is endless: chunks are
-// generated from noise ahead of the drone and dropped behind it, and the seed is
-// new on every load unless ?seed=<n> pins one.
+// Pisgah Foundry landing hero: a lidar point cloud of the Mount Pisgah ridge in
+// North Carolina, flown by a drone at a slow, steady cruise. Heights and
+// canopy are baked from real USGS lidar (see src/terrain.js and
+// tools/lidar-bake.py); chunks are built ahead of the drone and dropped behind
+// it, and the flight turns around at the south end of the strip.
 
 import * as THREE from 'three';
 import './style.css';
-import { buildChunk, buildSurfaceMesh, makeHeightField, WORLD } from './terrain.js';
+import { buildChunk, buildSurfaceMesh, loadTerrain, WORLD, WORLD_END_Z } from './terrain.js';
 
 const canvas = document.getElementById('scene');
 const stage = document.getElementById('stage');
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// fresh mountains every visit; ?seed=1735 makes a run reproducible
+// The terrain is fixed real lidar; the seed only jitters the point lattice,
+// so ?seed=<n> gives a different scatter over the same mountains.
 const seedParam = parseInt(new URLSearchParams(location.search).get('seed'), 10);
-const SEED = Number.isFinite(seedParam) ? seedParam >>> 0 : (Math.floor(Math.random() * 0xffffffff) >>> 0);
-const heightAt = makeHeightField(SEED);
+const SEED = Number.isFinite(seedParam) ? seedParam >>> 0 : 1735;
+let heightAt = null;
 
 let renderer;
 try {
@@ -39,7 +41,7 @@ const FLIGHT = {
   baseX: 40,
   xWander: 26,
   xWanderRate: 0.046,
-  altitude: 104,
+  altitude: 94,
   lookAhead: [0, 70, 150, 240, 340, 450],
 };
 
@@ -47,8 +49,10 @@ const state = {
   t: 0,
   camZ: FLIGHT.startZ,
   camX: FLIGHT.baseX,
-  camY: 240,
+  camY: 400,
   altReady: false,
+  wrapping: false, // true while the hero dips to ink at the south end
+  wrapT: 0,
 };
 
 // ---------------------------------------------------------------- point cloud
@@ -400,8 +404,25 @@ function flightPose(t, z) {
 function applyCamera(dt) {
   const t = state.t;
 
-  // advance along the valley, slower when the tab is throttled
-  state.camZ -= FLIGHT.speed * dt;
+  // advance down the ridge, slower when the tab is throttled; at the south
+  // end of the strip dip to ink, jump back to the north end and carry on.
+  if (state.wrapping) {
+    state.wrapT += dt;
+    if (state.wrapT > 1.25) {
+      state.camZ = FLIGHT.startZ;
+      state.altReady = false;
+      for (const k of [...chunks.keys()]) removeChunk(k);
+      stage.classList.remove('loop-fade');
+      state.wrapping = false;
+    }
+  } else {
+    state.camZ -= FLIGHT.speed * dt;
+    if (state.camZ <= WORLD_END_Z + 80) {
+      state.wrapping = true;
+      state.wrapT = 0;
+      stage.classList.add('loop-fade');
+    }
+  }
   ensureChunks();
 
   const pose = flightPose(t, state.camZ);
@@ -423,7 +444,7 @@ function applyCamera(dt) {
   // Tilted right and toward the viewer: the deck leans off to the right,
   // the nose is pushed down so the surface rises up at the camera.
   const yaw = 0.19 + Math.sin(t * 0.052) * 0.05;
-  const pitch = -0.31 + Math.sin(t * 0.041 + 1.1) * 0.018;
+  const pitch = -0.34 + Math.sin(t * 0.041 + 1.1) * 0.018;
   const roll = 0.062 + Math.sin(t * 0.047 + 2.4) * 0.012;
 
   camera.rotation.set(pitch, yaw, roll);
@@ -445,17 +466,24 @@ function frame() {
 }
 
 // place the camera at a good altitude and generate the first chunks before
-// the loop starts
-{
+// the loop starts; the lidar field loads first
+async function init() {
+  try {
+    heightAt = await loadTerrain('./data/');
+  } catch (err) {
+    window.__errors.push('lidar: ' + err.message);
+    stage.classList.add('no-webgl');
+    return;
+  }
   const pose = flightPose(0, state.camZ);
   state.camX = pose.x;
   state.camY = pose.ground + FLIGHT.altitude;
   state.altReady = true;
   ensureChunks();
+  document.body.classList.add('ready');
+  requestAnimationFrame(frame);
 }
-
-document.body.classList.add('ready');
-requestAnimationFrame(frame);
+init();
 
 // ---------------------------------------------------------------- placeholders
 for (const el of document.querySelectorAll('[data-placeholder]')) {
@@ -463,9 +491,27 @@ for (const el of document.querySelectorAll('[data-placeholder]')) {
 }
 
 // ---------------------------------------------------------------- surface menu (temporary)
-for (const btn of document.querySelectorAll('[data-surface]')) {
-  btn.addEventListener('click', () => setSurface(btn.dataset.surface));
+const surfacesEl = document.querySelector('.surfaces');
+const surfacesToggle = document.querySelector('.surfaces-toggle');
+function setSurfacesOpen(open) {
+  surfacesEl.classList.toggle('open', open);
+  surfacesToggle.setAttribute('aria-expanded', String(open));
 }
+surfacesToggle.addEventListener('click', () => {
+  setSurfacesOpen(!surfacesEl.classList.contains('open'));
+});
+for (const btn of document.querySelectorAll('[data-surface]')) {
+  btn.addEventListener('click', () => {
+    setSurface(btn.dataset.surface);
+    setSurfacesOpen(false);
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && surfacesEl.classList.contains('open')) {
+    setSurfacesOpen(false);
+    surfacesToggle.focus();
+  }
+});
 setSurface(savedSurface());
 
 // ---------------------------------------------------------------- debug hooks
@@ -475,7 +521,9 @@ window.__pf = {
   renderer,
   setSurface,
   seed: SEED,
-  heightAt,
+  get heightAt() {
+    return heightAt;
+  },
   chunks,
   counts() {
     return {

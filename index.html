@@ -28,10 +28,6 @@
 
       <header class="site-head">
         <a class="brand" href="#" data-placeholder aria-label="Pisgah Foundry home">
-          <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 4.5a7.5 7.5 0 1 0 7.5 7.5" />
-            <path class="mark-inner" d="M12 9a3 3 0 1 0 3 3" />
-          </svg>
           <span>pisgah foundry</span>
         </a>
 
@@ -54,11 +50,16 @@
 
       <!-- TEMPORARY: surface picker, bottom right -->
       <div class="surfaces" role="group" aria-label="Surfaces">
-        <span class="surfaces-label">surfaces</span>
-        <button type="button" data-surface="dots" aria-pressed="true">lidar dots</button>
-        <button type="button" data-surface="solid" aria-pressed="false">solid terrain</button>
-        <button type="button" data-surface="wire" aria-pressed="false">wireframe</button>
-        <button type="button" data-surface="contour" aria-pressed="false">contour lines</button>
+        <button type="button" class="surfaces-toggle" aria-expanded="false" aria-controls="surfaces-list">
+          <span>surfaces</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+        </button>
+        <div class="surfaces-list" id="surfaces-list">
+          <button type="button" data-surface="dots" aria-pressed="true">lidar dots</button>
+          <button type="button" data-surface="solid" aria-pressed="false">solid terrain</button>
+          <button type="button" data-surface="wire" aria-pressed="false">wireframe</button>
+          <button type="button" data-surface="contour" aria-pressed="false">contour lines</button>
+        </div>
       </div>
     </div>
 

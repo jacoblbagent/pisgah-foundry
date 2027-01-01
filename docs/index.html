@@ -19,8 +19,8 @@
         window.__errors.push(String((e && e.message) || e));
       });
     </script>
-    <script type="module" crossorigin src="./assets/index-BmRTmHCi.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BfTz7egc.css">
+    <script type="module" crossorigin src="./assets/index-QQsKZ5mF.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-iQRh-3gG.css">
   </head>
   <body>
     <div id="stage">
@@ -52,11 +52,16 @@
 
       <!-- TEMPORARY: surface picker, bottom right -->
       <div class="surfaces" role="group" aria-label="Surfaces">
-        <span class="surfaces-label">surfaces</span>
-        <button type="button" data-surface="dots" aria-pressed="true">lidar dots</button>
-        <button type="button" data-surface="solid" aria-pressed="false">solid terrain</button>
-        <button type="button" data-surface="wire" aria-pressed="false">wireframe</button>
-        <button type="button" data-surface="contour" aria-pressed="false">contour lines</button>
+        <button type="button" class="surfaces-toggle" aria-expanded="false" aria-controls="surfaces-list">
+          <span>surfaces</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+        </button>
+        <div class="surfaces-list" id="surfaces-list">
+          <button type="button" data-surface="dots" aria-pressed="true">lidar dots</button>
+          <button type="button" data-surface="solid" aria-pressed="false">solid terrain</button>
+          <button type="button" data-surface="wire" aria-pressed="false">wireframe</button>
+          <button type="button" data-surface="contour" aria-pressed="false">contour lines</button>
+        </div>
       </div>
     </div>
 
