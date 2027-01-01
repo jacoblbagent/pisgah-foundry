@@ -90,6 +90,15 @@ body.ready #scene {
   background-repeat: no-repeat;
 }
 
+/* tall viewports (phones, aspect below 0.85 like responsiveFov's portrait
+   threshold) use the portrait bake: same layers, compressed top/bottom fades
+   so the bottom shade no longer climbs up the screen. */
+@media (max-aspect-ratio: 85/100) {
+  .veil {
+    background-image: url('./assets/veil-portrait.png');
+  }
+}
+
 .veil-glow {
   background-image: url('./assets/glow.png');
 }

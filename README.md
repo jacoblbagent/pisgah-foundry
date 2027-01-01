@@ -50,6 +50,7 @@ src/terrain.ts        baked lidar field loader + point cloud chunk builder, type
 src/style.css         layout, veil, grain, typography, responsive rules
 src/assets/fonts/     Instrument Sans + JetBrains Mono woff2
 src/assets/veil.png   hero veil overlay baked by tools/veil_bake.py
+src/assets/veil-portrait.png  portrait veil (compressed fades) for tall viewports
 tools/lidar-bake.py   fetch USGS lidar, bake the height/tone/canopy PNGs
 tools/veil_bake.py    bake the veil overlay (white-noise dither, no CSS-gradient dither)
 public/data/          baked lidar PNGs (copied to docs/data on build)
