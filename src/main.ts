@@ -60,6 +60,7 @@ interface PfDebug {
   readonly sizeScale: number;
   readonly scrollProgress: number;
   readonly rush: number;
+  readonly sun: number;
   chunks: Map<number, Chunk>;
   counts(): PfCounts;
   telemetry(): PfTelemetry;
@@ -99,6 +100,8 @@ try {
 
 const scene = new THREE.Scene();
 const INK = new THREE.Color('#0b1310');
+// Sun-warmed backdrop the ink shifts toward as the scroll suns the ridge.
+const SUN_INK = new THREE.Color('#1a1509');
 scene.background = INK;
 
 const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 1, 6000);
@@ -176,6 +179,8 @@ const material = new THREE.ShaderMaterial({
     uColPeak: { value: new THREE.Color('#e2e8c9') },
     uColScan: { value: new THREE.Color('#f6e8ba') },
     uColEcho: { value: new THREE.Color('#d9dfcb') },
+    // Sun cast 0..1, driven by page scroll: warms and saturates the dots.
+    uSun: { value: 0 },
   },
   vertexShader: /* glsl */ `
     uniform float uTime;
@@ -197,6 +202,7 @@ const material = new THREE.ShaderMaterial({
     uniform vec3 uColPeak;
     uniform vec3 uColScan;
     uniform vec3 uColEcho;
+    uniform float uSun;
 
     attribute float aSize;
     attribute float aElev;
@@ -266,13 +272,24 @@ const material = new THREE.ShaderMaterial({
       if (uPointMode > 1.5) scan = 0.0;
       c = mix(c, uColScan, scan * 0.85);
 
+      // Sun cast (uSun 0..1, driven by page scroll): the ridge walks into
+      // golden sunlight. Saturation and exposure rise, the ramp tints warm,
+      // and high crests catch a bright gold highlight while hollows stay deep.
+      float sunLit = smoothstep(0.20, 0.95, aTone);
+      float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      vec3 warm = vec3(1.0, 0.80, 0.50);
+      vec3 vivid = mix(vec3(lum), c, 1.0 + 1.2 * uSun);
+      vivid *= 1.0 + 0.30 * uSun;
+      vivid = mix(vivid, vivid * warm * 1.5, uSun * 0.78);
+      c = vivid + warm * uSun * (0.04 + 0.42 * sunLit);
+
       // Calm shimmer, never a flicker.
       float tw = 0.9 + 0.1 * sin(uTime * 0.55 + aRand * 6.2831);
 
       float farFade = 1.0 - smoothstep(uFarFade.x, uFarFade.y, dist);
       float nearFade = smoothstep(uNearFade.x, uNearFade.y, dist);
       vAlpha = farFade * nearFade * tw * (0.72 + 0.28 * aTone);
-      vColor = c * (1.0 + scan * 0.7) * 0.75;
+      vColor = c * (1.0 + scan * 0.7) * mix(0.75, 0.88, uSun);
       // Thinned points carry the weight of the ones they stand in for.
       float comp = clamp(1.0 / max(keep, 0.125), 1.0, 8.0);
       vAlpha = clamp((vAlpha + scan * 0.22) * comp, 0.0, 1.0);
@@ -306,6 +323,7 @@ const surfaceUniforms = {
   uColHigh: { value: new THREE.Color('#9cb987') },
   uColPeak: { value: new THREE.Color('#e2e8c9') },
   uColScan: { value: new THREE.Color('#f6e8ba') },
+  uSun: { value: 0 },
 };
 
 const surfaceVertexShader = /* glsl */ `
@@ -315,6 +333,7 @@ const surfaceVertexShader = /* glsl */ `
   uniform vec3 uColHigh;
   uniform vec3 uColPeak;
   uniform vec3 uColScan;
+  uniform float uSun;
 
   attribute float aElev;
   attribute float aTone;
@@ -350,7 +369,10 @@ const surfaceVertexShader = /* glsl */ `
     // Lighting and sweep as one scalar so the topology modes can rebuild the
     // base colour (bands, slope) without losing the scan highlight.
     vLit = lit * (1.0 + scan * 0.7) * 0.82;
-    vColor = c * vLit;
+    // Sun cast (uSun): a warm key from the upper right lifts the sun-facing
+    // slopes toward gold; the fragment shader grades saturation and warmth.
+    float sunSide = clamp(dot(n, normalize(vec3(0.42, 0.58, -0.70))), 0.0, 1.0);
+    vColor = c * vLit + vec3(1.0, 0.80, 0.50) * uSun * sunSide * 0.35;
     vElev = aElev;
     // Steepness from the shading normal: 0 on flat ground, rising with slope.
     vSlope = 1.0 - clamp(n.y, 0.0, 1.0);
@@ -365,6 +387,7 @@ const surfaceFragmentShader = /* glsl */ `
   uniform vec3 uColMid;
   uniform vec3 uColHigh;
   uniform vec3 uColPeak;
+  uniform float uSun;
 
   varying vec3 vColor;
   varying float vAlpha;
@@ -372,12 +395,22 @@ const surfaceFragmentShader = /* glsl */ `
   varying float vLit;
   varying float vSlope;
 
+  // Same sun cast as the lidar dots: saturation and exposure rise, the color
+  // warms toward gold, plus a faint golden lift on everything.
+  vec3 sunGrade(vec3 c, float sun) {
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    vec3 vivid = mix(vec3(lum), c, 1.0 + 1.1 * sun);
+    vivid *= 1.0 + 0.28 * sun;
+    vivid = mix(vivid, vivid * vec3(1.5, 1.2, 0.75), sun * 0.78);
+    return vivid + vec3(1.0, 0.80, 0.50) * sun * 0.06;
+  }
+
   void main() {
     if (uMode > 2.5) {
       // Slope shading: dark flats, pale steep faces. Terrain gradients are
       // gentle (steepness tops out near 0.27), so the ramp is tuned to that.
       vec3 c = mix(vec3(0.09, 0.14, 0.11), vec3(0.86, 0.90, 0.78), smoothstep(0.012, 0.20, vSlope));
-      gl_FragColor = vec4(c * vLit, vAlpha);
+      gl_FragColor = vec4(sunGrade(c * vLit, uSun), vAlpha);
     } else if (uMode > 1.5) {
       // Elevation bands: the lidar ramp posterised into 26 stepped tone bands,
       // alternating tone slightly per band, with a hairline at each step.
@@ -393,16 +426,16 @@ const surfaceFragmentShader = /* glsl */ `
       float line = 1.0 - smoothstep(w * 0.6, w * 2.2, g);
       // Solid fill with only a faint seam at each step (no bright hairlines,
       // so bands read as stepped tones rather than contours).
-      gl_FragColor = vec4(c * vLit * (0.86 + 0.14 * line), vAlpha);
+      gl_FragColor = vec4(sunGrade(c * vLit * (0.86 + 0.14 * line), uSun), vAlpha);
     } else if (uMode > 0.5) {
       // Contour lines at fixed elevation steps, faint fill between.
       float e = vElev * 26.0;
       float g = min(fract(e), 1.0 - fract(e));
       float w = fwidth(e);
       float line = 1.0 - smoothstep(w * 0.6, w * 2.2, g);
-      gl_FragColor = vec4(vColor * (0.35 + 0.65 * line), vAlpha * (0.16 + 0.84 * line));
+      gl_FragColor = vec4(sunGrade(vColor * (0.35 + 0.65 * line), uSun), vAlpha * (0.16 + 0.84 * line));
     } else {
-      gl_FragColor = vec4(vColor, vAlpha);
+      gl_FragColor = vec4(sunGrade(vColor, uSun), vAlpha);
     }
   }
 `;
@@ -749,14 +782,14 @@ function applyCamera(dt: number): void {
   surfaceUniforms.uScanZ.value = state.camZ - 235;
 }
 
-// ---------------------------------------------------------------- scroll rush + invert
+// ---------------------------------------------------------------- scroll rush + sun cast
 // The page scrolls through one transparent viewport over the fixed stage and
-// then the contact panel. Scrolling down fires the camera rush impulse, the
-// stage inverts in step with the scroll position, and the contact panel fades
-// in over the second half.
+// then the contact panel. Scrolling down fires the camera rush impulse, walks
+// the ridge into golden sunlight (uSun, locked to scroll progress), and the
+// contact panel fades in over the second half.
 const contactPanel = required<HTMLElement>('.contact-panel');
 let scrollP = 0;
-let lastInvert = -1;
+let lastSun = -1;
 function readScroll(): void {
   const max = Math.max(1, window.innerHeight);
   const p = Math.min(1, Math.max(0, window.scrollY / max));
@@ -764,11 +797,15 @@ function readScroll(): void {
     RUSH.impulse = Math.min(1, RUSH.impulse + (p - scrollP) * RUSH.gain);
   }
   scrollP = p;
-  // Invert the whole stage (canvas, veil, header, dock), locked to the scroll.
-  const inv = Math.round(p * 1000) / 1000;
-  if (inv !== lastInvert) {
-    stage.style.filter = inv === 0 ? '' : `invert(${inv})`;
-    lastInvert = inv;
+  // Sun cast: point and surface shaders grade toward golden sunlight, the
+  // baked sun glow overlay fades in, and the backdrop warms with them.
+  const sun = Math.round(p * 1000) / 1000;
+  if (sun !== lastSun) {
+    material.uniforms.uSun.value = sun;
+    surfaceUniforms.uSun.value = sun;
+    stage.style.setProperty('--sun', String(sun));
+    (scene.background as THREE.Color).copy(INK).lerp(SUN_INK, sun);
+    lastSun = sun;
   }
   contactPanel.style.opacity = String(Math.min(1, Math.max(0, (p - 0.45) / 0.45)));
 }
@@ -1210,6 +1247,9 @@ window.__pf = {
   },
   get rush() {
     return RUSH.impulse;
+  },
+  get sun() {
+    return material.uniforms.uSun.value;
   },
   counts() {
     return {

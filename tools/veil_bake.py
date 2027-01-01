@@ -84,6 +84,15 @@ def main():
     bake(layers, "src/assets/veil.png", 1735)
     bake([glow], "src/assets/glow.png", 1735)
 
+    # sun glow: golden sunlight pouring in from the top right, faded in over
+    # the hero (.sun-glow, opacity --sun) as the scroll warms the ridge. Two
+    # nested falloffs: a tight bright core and a wide low wash.
+    t = np.hypot((u - 0.82) / 0.95, (v - 0.0) / 0.78)
+    core = 1.0 - smoothstep(0.0, 0.62, t)
+    wash = 1.0 - smoothstep(0.0, 1.25, t)
+    a = 0.34 * core + 0.13 * wash
+    bake([(a, np.array([255, 197, 112]) / 255.0)], "src/assets/sunglow.png", 1735)
+
 
 if __name__ == "__main__":
     main()
