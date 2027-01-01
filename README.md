@@ -25,7 +25,7 @@ Local permanent serve (registered as "Pisgah Foundry" in the Hermes web UI Proje
 
 ```
 index.html            markup: brand, contact icon buttons, hero statement
-src/main.js           renderer, lidar shader, drone flight, chunk streaming, pointer parallax
+src/main.js           renderer, lidar shader, drone flight, loop seam
 src/terrain.js        seeded height function + point cloud chunk builder
 src/noise.js          seeded 2D simplex noise
 src/style.css         layout, veil, grain, typography, responsive rules
@@ -40,7 +40,7 @@ docs/                 built site, served by GitHub Pages and the local start scr
 - A warm lidar sweep band with a bright leading edge runs ahead of the drone; points are colored by elevation (deep pine hollows to pale lichen crests) and point size follows elevation and distance.
 - Endless procedural terrain: the heightfield is sampled in 420-unit chunks generated ahead of the drone and dropped behind it (5 to 7 chunks resident, ~520-740k points), so the flight never loops or re-sees a ridge. A fresh seed is chosen on every load; `?seed=<n>` pins a reproducible run. The seed drives the whole heightfield, so each visit gets new mountains with the same character.
 - Top-right call and email buttons are placeholders (`href="#"`, click prevented). Replace the hrefs and remove `data-placeholder` when real contacts exist.
-- `prefers-reduced-motion` freezes the flight; pointer parallax still applies.
+- `prefers-reduced-motion` freezes the flight; the mouse does not affect the camera.
 - Debug API: `window.__pf.counts()` and `window.__pf.telemetry()` (camera pose; no on-screen readout).
 
 ## Deploy

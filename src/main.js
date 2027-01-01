@@ -351,14 +351,6 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// ---------------------------------------------------------------- pointer parallax
-const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
-window.addEventListener('pointermove', (e) => {
-  if (e.pointerType === 'touch') return;
-  pointer.x = (e.clientX / window.innerWidth - 0.5) * 2;
-  pointer.y = (e.clientY / window.innerHeight - 0.5) * 2;
-});
-
 // ---------------------------------------------------------------- camera flight
 function terrainAlong(x, z) {
   let max = -Infinity;
@@ -398,16 +390,12 @@ function applyCamera(dt) {
   // slow drone bob
   const bob = Math.sin(t * 0.55) * 1.4 + Math.sin(t * 0.23 + 1.2) * 1.0;
 
-  // pointer parallax, eased
-  pointer.sx += (pointer.x - pointer.sx) * Math.min(1, dt * 2.2);
-  pointer.sy += (pointer.y - pointer.sy) * Math.min(1, dt * 2.2);
-
   camera.position.set(state.camX, state.camY + bob, state.camZ);
 
   // Tilted right and toward the viewer: the deck leans off to the right,
   // the nose is pushed down so the surface rises up at the camera.
-  const yaw = 0.19 + Math.sin(t * 0.052) * 0.05 - pointer.sx * 0.045;
-  const pitch = -0.31 + Math.sin(t * 0.041 + 1.1) * 0.018 + pointer.sy * 0.022;
+  const yaw = 0.19 + Math.sin(t * 0.052) * 0.05;
+  const pitch = -0.31 + Math.sin(t * 0.041 + 1.1) * 0.018;
   const roll = 0.062 + Math.sin(t * 0.047 + 2.4) * 0.012;
 
   camera.rotation.set(pitch, yaw, roll);
