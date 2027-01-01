@@ -18,13 +18,13 @@ Local permanent serve (registered as "Pisgah Foundry" in the Hermes web UI Proje
 ## Stack
 
 - Vite 6 + Three.js r170, plain JavaScript modules, no framework.
-- Fonts bundled locally: Instrument Sans (UI), JetBrains Mono (telemetry). No CDN.
+- Fonts bundled locally: Instrument Sans (UI). No CDN.
 - Procedural everything: seeded 2D simplex noise (`src/noise.js`), ridged multifractal heightfield with domain warp and per-octave rotation (`src/terrain.js`), ~585k jittered grid points rendered as a custom-shaded `THREE.Points` cloud (`src/main.js`).
 
 ## Layout
 
 ```
-index.html            markup: brand, contact icon buttons, hero statement, telemetry
+index.html            markup: brand, contact icon buttons, hero statement
 src/main.js           renderer, lidar shader, drone flight, loop seam, pointer parallax
 src/terrain.js        height function + point cloud generation
 src/noise.js          seeded 2D simplex noise
@@ -41,7 +41,7 @@ docs/                 built site, served by GitHub Pages and the local start scr
 - The strip is 2,520 units long. At the far seam the page fades to ink, snaps back to the trailhead, and fades in (about 8 minutes per pass).
 - Top-right call and email buttons are placeholders (`href="#"`, click prevented). Replace the hrefs and remove `data-placeholder` when real contacts exist.
 - `prefers-reduced-motion` freezes the flight; pointer parallax still applies.
-- Debug API: `window.__pf.counts()` and `window.__pf.telemetry()`.
+- Debug API: `window.__pf.counts()` and `window.__pf.telemetry()` (camera pose; no on-screen readout).
 
 ## Deploy
 

@@ -1,72 +1,82 @@
-// Procedural Appalachian ridge-and-valley heightfield, sampled into a lidar point cloud.
-// The drone flies toward -Z; ridges run roughly along the flight path with a slight
-// diagonal so they lean across the frame.
+// Endless procedural Appalachian ridge-and-valley heightfield, streamed into
+// lidar point-cloud chunks ahead of the drone. A fresh seed per visit means the
+// mountains are new on every load and never repeat along the flight.
 
 import * as THREE from 'three';
 import { makeNoise2D } from './noise.js';
 
 export const WORLD = {
-  xMin: -760,
-  xMax: 760,
-  zMin: -2400,
-  zMax: 120,
+  xMin: -800,
+  xMax: 800,
   step: 2.5,
   hMin: -30,
   hMax: 280,
+  chunkLen: 420, // z-length of one point-cloud chunk (multiple of step)
+  lookBehind: 1, // chunks kept behind the drone
+  lookAhead: 4, // chunks kept ahead of the drone
 };
-
-const noise = makeNoise2D(1735);
-const warpNoise = makeNoise2D(911);
-const macroNoise = makeNoise2D(407);
 
 const RIDGE_ANGLE = 0.36; // radians; ridges lean to the right of the flight path
 const COS_A = Math.cos(RIDGE_ANGLE);
 const SIN_A = Math.sin(RIDGE_ANGLE);
 
-export function heightAt(x, z) {
-  // Rotated coordinates: p runs across the ridges, q runs along them.
-  let p = x * COS_A - z * SIN_A;
-  let q = x * SIN_A + z * COS_A;
+// Build the height function for one seed. Every chunk samples the same
+// function, so heights are continuous across chunk seams.
+export function makeHeightField(seed = 1735) {
+  const noise = makeNoise2D(seed);
+  const warpNoise = makeNoise2D((seed ^ 0x9e3779b1) >>> 0);
+  const macroNoise = makeNoise2D((seed ^ 0x51ed270b) >>> 0);
 
-  // Gentle domain warp so ridge lines bend like folded rock instead of ruling straight.
-  p += warpNoise(p * 0.0013 + 4.1, q * 0.0007 - 2.3) * 150;
-  q += warpNoise(p * 0.0006 - 8.7, q * 0.0011 + 5.2) * 130;
+  return function heightAt(x, z) {
+    // Rotated coordinates: p runs across the ridges, q runs along them.
+    let p = x * COS_A - z * SIN_A;
+    let q = x * SIN_A + z * COS_A;
 
-  // Ridged multifractal: zero crossings of the noise become sharp crests.
-  // Each octave is rotated a little so crests wander instead of stacking into needles.
-  let sum = 0;
-  let amp = 1;
-  let norm = 0;
-  let fp = 0.00175;
-  let fq = 0.0005;
-  for (let i = 0; i < 6; i++) {
-    const rot = i * 0.62;
-    const cp = p * Math.cos(rot) - q * Math.sin(rot) * 0.55;
-    const cq = p * Math.sin(rot) * 0.55 + q * Math.cos(rot);
-    const n = noise(cp * fp + i * 13.7, cq * fq - i * 7.3);
-    let r = 1 - Math.abs(n);
-    r *= r;
-    sum += r * amp;
-    norm += amp;
-    amp *= 0.46;
-    fp *= 2.05;
-    fq *= 2.03;
-  }
-  let h = sum / norm; // 0..1, crests high
+    // Gentle domain warp so ridge lines bend like folded rock instead of ruling straight.
+    p += warpNoise(p * 0.0013 + 4.1, q * 0.0007 - 2.3) * 150;
+    q += warpNoise(p * 0.0006 - 8.7, q * 0.0011 + 5.2) * 130;
 
-  // Deepen the valleys and keep the crests sharp.
-  h = Math.pow(h, 1.55);
+    // Ridged multifractal: zero crossings of the noise become sharp crests.
+    // Each octave is rotated a little so crests wander instead of stacking into needles.
+    let sum = 0;
+    let amp = 1;
+    let norm = 0;
+    let fp = 0.00175;
+    let fq = 0.0005;
+    for (let i = 0; i < 6; i++) {
+      const rot = i * 0.62;
+      const cp = p * Math.cos(rot) - q * Math.sin(rot) * 0.55;
+      const cq = p * Math.sin(rot) * 0.55 + q * Math.cos(rot);
+      const n = noise(cp * fp + i * 13.7, cq * fq - i * 7.3);
+      let r = 1 - Math.abs(n);
+      r *= r;
+      sum += r * amp;
+      norm += amp;
+      amp *= 0.46;
+      fp *= 2.05;
+      fq *= 2.03;
+    }
+    let h = sum / norm; // 0..1, crests high
 
-  // Some massifs stand taller than others.
-  const macro = 0.66 + 0.34 * (0.5 + 0.5 * macroNoise(x * 0.00042 + 17.3, z * 0.00031 - 9.1));
+    // Deepen the valleys and keep the crests sharp.
+    h = Math.pow(h, 1.55);
 
-  return h * 290 * macro - 28;
+    // Some massifs stand taller than others.
+    const macro = 0.66 + 0.34 * (0.5 + 0.5 * macroNoise(x * 0.00042 + 17.3, z * 0.00031 - 9.1));
+
+    return h * 290 * macro - 28;
+  };
 }
 
-export function buildTerrain() {
-  const { xMin, xMax, zMin, zMax, step, hMin, hMax } = WORLD;
+// Chunk k spans z in [startZ - (k+1)*chunkLen, startZ - k*chunkLen).
+// Rows sit on the global z lattice, so adjacent chunks continue each other.
+export function buildChunk(heightAt, seed, k, startZ) {
+  const { xMin, xMax, step, hMin, hMax, chunkLen } = WORLD;
+  const zHigh = startZ - k * chunkLen;
+  const zLow = zHigh - chunkLen;
+
   const nx = Math.floor((xMax - xMin) / step) + 1;
-  const nz = Math.floor((zMax - zMin) / step) + 1;
+  const nz = Math.round(chunkLen / step);
   const total = nx * nz;
 
   const positions = new Float32Array(total * 3);
@@ -76,10 +86,10 @@ export function buildTerrain() {
 
   const span = hMax - hMin;
   let count = 0;
-  let seed = 20270101;
+  let rng = (seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0 || 1;
   const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
+    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+    return rng / 4294967296;
   };
 
   for (let iz = 0; iz < nz; iz++) {
@@ -88,7 +98,7 @@ export function buildTerrain() {
       const jx = (rand() - 0.5) * step * 0.95;
       const jz = (rand() - 0.5) * step * 0.95;
       const x = xMin + ix * step + jx;
-      const z = zMin + iz * step + jz;
+      const z = zLow + iz * step + jz;
       const h = heightAt(x, z);
       const elev = Math.min(1, Math.max(0, (h - hMin) / span));
 
@@ -111,7 +121,10 @@ export function buildTerrain() {
   geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes.subarray(0, count), 1));
   geometry.setAttribute('aElev', new THREE.BufferAttribute(elevs.subarray(0, count), 1));
   geometry.setAttribute('aRand', new THREE.BufferAttribute(rands.subarray(0, count), 1));
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 100, (zMin + zMax) / 2), 5000);
+  geometry.boundingSphere = new THREE.Sphere(
+    new THREE.Vector3(0, 100, (zLow + zHigh) / 2),
+    Math.hypot(xMax - xMin, chunkLen) + 400,
+  );
 
-  return { geometry, count };
+  return { geometry, count, zLow, zHigh };
 }

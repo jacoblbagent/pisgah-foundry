@@ -215,66 +215,11 @@ body.ready #scene {
   color: rgba(237, 241, 228, 0.64);
 }
 
-.telemetry {
-  flex: none;
-  display: grid;
-  gap: 5px;
-  text-align: right;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.045em;
-  line-height: 1.45;
-  color: rgba(237, 241, 228, 0.55);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.telemetry .status {
-  color: rgba(216, 226, 194, 0.78);
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 7px;
-}
-.telemetry .status i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--moss);
-  box-shadow: 0 0 10px rgba(138, 167, 122, 0.8);
-  animation: pulse 3.2s ease-in-out infinite;
-}
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-/* loop seam fade */
-#fade {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  background: var(--ink);
-  opacity: 0;
-  pointer-events: none;
-}
-
 @media (max-width: 720px) {
   .hero-foot {
     flex-direction: column;
     align-items: flex-start;
     gap: 20px;
-  }
-  .telemetry {
-    text-align: left;
-  }
-  .telemetry .status {
-    justify-content: flex-start;
   }
   .intro p {
     max-width: 34ch;
@@ -284,8 +229,5 @@ body.ready #scene {
 @media (prefers-reduced-motion: reduce) {
   #scene {
     transition: none;
-  }
-  .telemetry .status i {
-    animation: none;
   }
 }

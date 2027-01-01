@@ -1,17 +1,21 @@
 // Pisgah Foundry landing hero: a procedural lidar point cloud of Appalachian ridges,
-// flown by a drone at a slow, steady cruise.
+// flown by a drone at a slow, steady cruise. The terrain is endless: chunks are
+// generated from noise ahead of the drone and dropped behind it, and the seed is
+// new on every load unless ?seed=<n> pins one.
 
 import * as THREE from 'three';
 import './style.css';
-import { buildTerrain, heightAt, WORLD } from './terrain.js';
+import { buildChunk, makeHeightField, WORLD } from './terrain.js';
 
 const canvas = document.getElementById('scene');
 const stage = document.getElementById('stage');
-const teleCoords = document.getElementById('tele-coords');
-const teleAlt = document.getElementById('tele-alt');
-const fadeEl = document.getElementById('fade');
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// fresh mountains every visit; ?seed=1735 makes a run reproducible
+const seedParam = parseInt(new URLSearchParams(location.search).get('seed'), 10);
+const SEED = Number.isFinite(seedParam) ? seedParam >>> 0 : (Math.floor(Math.random() * 0xffffffff) >>> 0);
+const heightAt = makeHeightField(SEED);
 
 let renderer;
 try {
@@ -45,99 +49,121 @@ const state = {
   camX: FLIGHT.baseX,
   camY: 240,
   altReady: false,
-  wrap: 0, // 0..1 fade multiplier around the loop seam
-  wrapping: 0, // 0 idle, 1 fading out, 2 fading in
 };
 
 // ---------------------------------------------------------------- point cloud
-let points = null;
-let pointCount = 0;
+const material = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  depthTest: false,
+  blending: THREE.NormalBlending,
+  uniforms: {
+    uTime: { value: 0 },
+    uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 1.75) },
+    uScanZ: { value: state.camZ - 235 },
+    uColLow: { value: new THREE.Color('#2d6b57') },
+    uColMid: { value: new THREE.Color('#558a68') },
+    uColHigh: { value: new THREE.Color('#9cb987') },
+    uColPeak: { value: new THREE.Color('#e2e8c9') },
+    uColScan: { value: new THREE.Color('#f6e8ba') },
+  },
+  vertexShader: /* glsl */ `
+    uniform float uTime;
+    uniform float uPixelRatio;
+    uniform float uScanZ;
+    uniform vec3 uColLow;
+    uniform vec3 uColMid;
+    uniform vec3 uColHigh;
+    uniform vec3 uColPeak;
+    uniform vec3 uColScan;
 
-if (renderer) {
-  const { geometry, count } = buildTerrain();
-  pointCount = count;
+    attribute float aSize;
+    attribute float aElev;
+    attribute float aRand;
 
-  const material = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    depthTest: false,
-    blending: THREE.NormalBlending,
-    uniforms: {
-      uTime: { value: 0 },
-      uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 1.75) },
-      uScanZ: { value: state.camZ - 230 },
-      uColLow: { value: new THREE.Color('#2d6b57') },
-      uColMid: { value: new THREE.Color('#558a68') },
-      uColHigh: { value: new THREE.Color('#9cb987') },
-      uColPeak: { value: new THREE.Color('#e2e8c9') },
-      uColScan: { value: new THREE.Color('#f6e8ba') },
-    },
-    vertexShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uPixelRatio;
-      uniform float uScanZ;
-      uniform vec3 uColLow;
-      uniform vec3 uColMid;
-      uniform vec3 uColHigh;
-      uniform vec3 uColPeak;
-      uniform vec3 uColScan;
+    varying vec3 vColor;
+    varying float vAlpha;
 
-      attribute float aSize;
-      attribute float aElev;
-      attribute float aRand;
+    void main() {
+      vec4 world = modelMatrix * vec4(position, 1.0);
+      vec4 mv = viewMatrix * world;
+      float dist = -mv.z;
 
-      varying vec3 vColor;
-      varying float vAlpha;
+      // LiDAR returns are small: a couple of pixels far out, soft discs up close.
+      float size = aSize * uPixelRatio * (330.0 / max(dist, 34.0));
+      gl_PointSize = clamp(size, 1.35 * uPixelRatio, 9.0 * uPixelRatio);
 
-      void main() {
-        vec4 world = modelMatrix * vec4(position, 1.0);
-        vec4 mv = viewMatrix * world;
-        float dist = -mv.z;
+      // Elevation ramp: deep pine in the hollows, lichen on the crests.
+      vec3 c = mix(uColLow, uColMid, smoothstep(0.02, 0.34, aElev));
+      c = mix(c, uColHigh, smoothstep(0.32, 0.70, aElev));
+      c = mix(c, uColPeak, smoothstep(0.68, 0.95, aElev));
 
-        // LiDAR returns are small: a couple of pixels far out, soft discs up close.
-        float size = aSize * uPixelRatio * (330.0 / max(dist, 34.0));
-        gl_PointSize = clamp(size, 1.35 * uPixelRatio, 9.0 * uPixelRatio);
+      // Sweep: a soft band with a bright leading edge running ahead of the drone.
+      float dz = world.z - uScanZ;
+      float band = exp(-(dz * dz) / 62000.0);
+      float front = exp(-(dz * dz) / 1200.0);
+      float scan = clamp(band * 0.55 + front * 0.9, 0.0, 1.0);
+      c = mix(c, uColScan, scan * 0.85);
 
-        // Elevation ramp: deep pine in the hollows, lichen on the crests.
-        vec3 c = mix(uColLow, uColMid, smoothstep(0.02, 0.34, aElev));
-        c = mix(c, uColHigh, smoothstep(0.32, 0.70, aElev));
-        c = mix(c, uColPeak, smoothstep(0.68, 0.95, aElev));
+      // Calm shimmer, never a flicker.
+      float tw = 0.9 + 0.1 * sin(uTime * 0.55 + aRand * 6.2831);
 
-        // Sweep: a soft band with a bright leading edge running ahead of the drone.
-        float dz = world.z - uScanZ;
-        float band = exp(-(dz * dz) / 62000.0);
-        float front = exp(-(dz * dz) / 1200.0);
-        float scan = clamp(band * 0.55 + front * 0.9, 0.0, 1.0);
-        c = mix(c, uColScan, scan * 0.85);
+      float farFade = 1.0 - smoothstep(1100.0, 2500.0, dist);
+      float nearFade = smoothstep(8.0, 42.0, dist);
+      vAlpha = farFade * nearFade * tw * (0.72 + 0.28 * aElev);
+      vColor = c * (1.0 + scan * 0.7);
+      vAlpha = clamp(vAlpha + scan * 0.22, 0.0, 1.0);
 
-        // Calm shimmer, never a flicker.
-        float tw = 0.9 + 0.1 * sin(uTime * 0.55 + aRand * 6.2831);
+      gl_Position = projectionMatrix * mv;
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    varying vec3 vColor;
+    varying float vAlpha;
 
-        float farFade = 1.0 - smoothstep(1100.0, 2500.0, dist);
-        float nearFade = smoothstep(8.0, 42.0, dist);
-        vAlpha = farFade * nearFade * tw * (0.72 + 0.28 * aElev);
-        vColor = c * (1.0 + scan * 0.7);
-        vAlpha = clamp(vAlpha + scan * 0.22, 0.0, 1.0);
+    void main() {
+      vec2 p = gl_PointCoord - 0.5;
+      float a = smoothstep(0.5, 0.14, length(p));
+      if (a < 0.012) discard;
+      gl_FragColor = vec4(vColor, vAlpha * a);
+    }
+  `,
+});
 
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      varying vec3 vColor;
-      varying float vAlpha;
+// Streamed chunks: each entry is one THREE.Points spanning chunkLen in z.
+// Chunk k covers z in [startZ - (k+1)*chunkLen, startZ - k*chunkLen).
+const chunks = new Map();
+let totalPoints = 0;
 
-      void main() {
-        vec2 p = gl_PointCoord - 0.5;
-        float a = smoothstep(0.5, 0.14, length(p));
-        if (a < 0.012) discard;
-        gl_FragColor = vec4(vColor, vAlpha * a);
-      }
-    `,
-  });
-
-  points = new THREE.Points(geometry, material);
+function addChunk(k) {
+  const { geometry, count } = buildChunk(heightAt, SEED, k, FLIGHT.startZ);
+  const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
   scene.add(points);
+  chunks.set(k, { points, geometry, count });
+  totalPoints += count;
+}
+
+function removeChunk(k) {
+  const ch = chunks.get(k);
+  if (!ch) return;
+  scene.remove(ch.points);
+  ch.geometry.dispose();
+  totalPoints -= ch.count;
+  chunks.delete(k);
+}
+
+function ensureChunks() {
+  if (!renderer) return;
+  const k0 = Math.max(0, Math.floor((FLIGHT.startZ - state.camZ) / WORLD.chunkLen));
+  const lo = Math.max(0, k0 - WORLD.lookBehind);
+  const hi = k0 + WORLD.lookAhead;
+  for (let k = lo; k <= hi; k++) {
+    if (!chunks.has(k)) addChunk(k);
+  }
+  for (const k of [...chunks.keys()]) {
+    if (k < lo || k > hi) removeChunk(k);
+  }
 }
 
 // ---------------------------------------------------------------- sizing
@@ -147,7 +173,7 @@ function resize() {
   if (renderer) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.setSize(w, h, false);
-    if (points) points.material.uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio || 1, 1.75);
+    material.uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio || 1, 1.75);
   }
   const aspect = w / h;
   camera.aspect = aspect;
@@ -189,22 +215,7 @@ function applyCamera(dt) {
 
   // advance along the valley, slower when the tab is throttled
   state.camZ -= FLIGHT.speed * dt;
-
-  // loop seam: fade out, snap back to the trailhead, fade in
-  const seam = WORLD.zMin + 140;
-  if (state.wrapping === 0 && state.camZ < seam) state.wrapping = 1;
-  if (state.wrapping === 1) {
-    state.wrap = Math.min(1, state.wrap + dt / 0.55);
-    if (state.wrap >= 1) {
-      state.camZ = FLIGHT.startZ;
-      state.altReady = false;
-      state.wrapping = 2;
-    }
-  } else if (state.wrapping === 2) {
-    state.wrap = Math.max(0, state.wrap - dt / 0.8);
-    if (state.wrap <= 0) state.wrapping = 0;
-  }
-  fadeEl.style.opacity = state.wrap.toFixed(3);
+  ensureChunks();
 
   const pose = flightPose(t, state.camZ);
   state.camX = pose.x;
@@ -234,24 +245,8 @@ function applyCamera(dt) {
 
   camera.rotation.set(pitch, yaw, roll);
 
-  if (points) {
-    points.material.uniforms.uTime.value = t;
-    points.material.uniforms.uScanZ.value = state.camZ - 235;
-  }
-}
-
-// ---------------------------------------------------------------- telemetry
-let teleClock = 0;
-function updateTelemetry(dt) {
-  teleClock += dt;
-  if (teleClock < 0.12) return;
-  teleClock = 0;
-  const travel = FLIGHT.startZ - state.camZ; // world units flown
-  const lat = 35.6205 + travel / 111320;
-  const lon = -82.7604 + state.camX / 88000;
-  const alt = Math.round(state.camY + 640);
-  teleCoords.textContent = `${Math.abs(lat).toFixed(4)}° n  ${Math.abs(lon).toFixed(4)}° w`;
-  teleAlt.textContent = `${alt.toLocaleString('en-US')} m`;
+  material.uniforms.uTime.value = t;
+  material.uniforms.uScanZ.value = state.camZ - 235;
 }
 
 // ---------------------------------------------------------------- loop
@@ -261,17 +256,18 @@ function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (!reduceMotion) state.t += dt;
   applyCamera(dt);
-  updateTelemetry(dt);
   if (renderer) renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 
-// first frame placed at a good altitude before the loop starts
+// place the camera at a good altitude and generate the first chunks before
+// the loop starts
 {
   const pose = flightPose(0, state.camZ);
   state.camX = pose.x;
   state.camY = pose.ground + FLIGHT.altitude;
   state.altReady = true;
+  ensureChunks();
 }
 
 document.body.classList.add('ready');
@@ -287,12 +283,15 @@ window.__pf = {
   state,
   camera,
   renderer,
-  get points() {
-    return points;
-  },
+  seed: SEED,
+  heightAt,
+  chunks,
   counts() {
     return {
-      points: pointCount,
+      seed: SEED,
+      chunks: chunks.size,
+      chunkKeys: [...chunks.keys()].sort((a, b) => a - b),
+      points: totalPoints,
       calls: renderer ? renderer.info.render.calls : 0,
       triangles: renderer ? renderer.info.render.triangles : 0,
       errors: window.__errors,
