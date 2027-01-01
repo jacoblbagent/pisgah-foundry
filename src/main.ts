@@ -877,17 +877,17 @@ for (const input of document.querySelectorAll<HTMLInputElement>('[data-depth]'))
     applyDepth();
   });
 }
-// Randomize all five sliders within bands that still read as a mountain scene:
-// the near fade stays short, the far fade stays in front of the mist, dot size
-// stays near the default.
+// Randomize all five sliders across most of each slider's range; the fades
+// stay ordered (each end is drawn after its start) and the caps keep the
+// second value inside the range.
 const depthRandomize = required<HTMLButtonElement>('.depth-randomize');
 depthRandomize.addEventListener('click', () => {
   const rnd = (lo: number, hi: number): number => lo + Math.random() * (hi - lo);
-  depth.near0 = Math.round(rnd(0, 40));
-  depth.near1 = Math.round(depth.near0 + rnd(10, 90));
-  depth.far0 = Math.round(rnd(500, 2200) / 10) * 10;
-  depth.far1 = Math.round(Math.min(DEPTH_RANGE.far1[1], depth.far0 + rnd(400, 1800)) / 10) * 10;
-  depth.gain = Math.round(rnd(220, 480) / 10) * 10;
+  depth.near0 = Math.round(rnd(0, 300));
+  depth.near1 = Math.round(Math.min(DEPTH_RANGE.near1[1], depth.near0 + rnd(20, 500)));
+  depth.far0 = Math.round(rnd(200, 4000) / 10) * 10;
+  depth.far1 = Math.round(Math.min(DEPTH_RANGE.far1[1], depth.far0 + rnd(200, 2500)) / 10) * 10;
+  depth.gain = Math.round(rnd(80, 1100) / 10) * 10;
   applyDepth();
 });
 document.addEventListener('pointerdown', (e) => {
