@@ -60,6 +60,8 @@ const material = new THREE.ShaderMaterial({
   uniforms: {
     uTime: { value: 0 },
     uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 1.75) },
+    uViewport: { value: new THREE.Vector2(1, 1) },
+    uStep: { value: WORLD.step },
     uScanZ: { value: state.camZ - 235 },
     uColLow: { value: new THREE.Color('#2d6b57') },
     uColMid: { value: new THREE.Color('#558a68') },
@@ -70,6 +72,8 @@ const material = new THREE.ShaderMaterial({
   vertexShader: /* glsl */ `
     uniform float uTime;
     uniform float uPixelRatio;
+    uniform vec2 uViewport;
+    uniform float uStep;
     uniform float uScanZ;
     uniform vec3 uColLow;
     uniform vec3 uColMid;
@@ -88,6 +92,25 @@ const material = new THREE.ShaderMaterial({
       vec4 world = modelMatrix * vec4(position, 1.0);
       vec4 mv = viewMatrix * world;
       float dist = -mv.z;
+      vec4 proj = projectionMatrix * mv;
+
+      // Moire guard: at grazing angles the grid rows compress under a pixel
+      // and beat against the pixel grid. Measure the screen footprint of one
+      // grid cell and stochastically thin points wherever it falls below
+      // ~2 px^2, so far ridges become random scatter instead of bands.
+      vec4 wx = viewMatrix * vec4(world.xyz + vec3(uStep, 0.0, 0.0), 1.0);
+      vec4 wx2 = projectionMatrix * wx;
+      vec2 ax = (wx2.xy / wx2.w - proj.xy / proj.w) * 0.5 * uViewport;
+      vec4 wz = viewMatrix * vec4(world.xyz + vec3(0.0, 0.0, uStep), 1.0);
+      vec4 wz2 = projectionMatrix * wz;
+      vec2 az = (wz2.xy / wz2.w - proj.xy / proj.w) * 0.5 * uViewport;
+      float cellPx = abs(ax.x * az.y - ax.y * az.x);
+      float keep = clamp(cellPx / 2.4, 0.0, 1.0);
+      float hash = fract(sin(dot(position.xz, vec2(12.9898, 78.233))) * 43758.5453);
+      if (hash > keep) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+      }
 
       // LiDAR returns are small: a couple of pixels far out, soft discs up close.
       float size = aSize * uPixelRatio * (330.0 / max(dist, 34.0));
@@ -112,7 +135,9 @@ const material = new THREE.ShaderMaterial({
       float nearFade = smoothstep(8.0, 42.0, dist);
       vAlpha = farFade * nearFade * tw * (0.72 + 0.28 * aElev);
       vColor = c * (1.0 + scan * 0.7);
-      vAlpha = clamp(vAlpha + scan * 0.22, 0.0, 1.0);
+      // Thinned points carry the weight of the ones they stand in for.
+      float comp = clamp(1.0 / max(keep, 0.125), 1.0, 8.0);
+      vAlpha = clamp((vAlpha + scan * 0.22) * comp, 0.0, 1.0);
 
       gl_Position = projectionMatrix * mv;
     }
@@ -311,9 +336,11 @@ function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   if (renderer) {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    const pr = Math.min(window.devicePixelRatio || 1, 1.75);
+    renderer.setPixelRatio(pr);
     renderer.setSize(w, h, false);
-    material.uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio || 1, 1.75);
+    material.uniforms.uPixelRatio.value = pr;
+    material.uniforms.uViewport.value.set(w * pr, h * pr);
   }
   const aspect = w / h;
   camera.aspect = aspect;
