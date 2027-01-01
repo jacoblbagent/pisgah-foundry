@@ -290,11 +290,8 @@ body.ready #scene {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 2px;
-}
-/* The depth and camera toggles are the only way in on touch: 40 px target. */
-.depth-toggle,
-.camera-toggle {
+  /* All three toggles share one box so the labels sit on the same baseline
+     and each is a 40 px touch target. */
   min-height: 40px;
   padding: 10px 6px;
 }
@@ -467,17 +464,25 @@ body.ready #scene {
   border-radius: 50%;
   background: rgba(138, 167, 122, 0.9);
 }
-/* Randomize all sliders at once; sits at the foot of the depth card. */
-.depth-randomize,
-.camera-reset {
+/* Foot of the depth and camera cards: undo on the left, reset or randomize
+   on the right. */
+.panel-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.panel-actions button {
   min-height: 40px;
   margin-top: 2px;
   padding: 10px 0;
   text-align: left;
 }
-.depth-randomize:hover,
-.camera-reset:hover {
+.panel-actions button:hover:not(:disabled) {
   color: rgba(237, 241, 228, 0.7);
+}
+.panel-actions button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 @media (prefers-reduced-motion: reduce) {

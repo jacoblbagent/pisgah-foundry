@@ -855,15 +855,55 @@ function setCameraOpen(open: boolean): void {
   saveOpen(CAMERA_OPEN_KEY, open);
 }
 cameraToggle.addEventListener('click', () => setCameraOpen(!cameraEl.classList.contains('open')));
+// Undo stack: one snapshot per slider gesture or button press, capped at 50.
+const CAMERA_HISTORY_MAX = 50;
+const cameraHistory: Record<CameraKey, number>[] = [];
+const cameraUndo = required<HTMLButtonElement>('.camera-undo');
+function syncCameraUndo(): void {
+  cameraUndo.disabled = cameraHistory.length === 0;
+}
+function pushCameraHistory(snapshot: Record<CameraKey, number>): void {
+  cameraHistory.push(snapshot);
+  if (cameraHistory.length > CAMERA_HISTORY_MAX) cameraHistory.shift();
+  syncCameraUndo();
+}
+// A drag fires many input events; only the first one of a gesture pushes.
+let cameraGesture = false;
 for (const input of document.querySelectorAll<HTMLInputElement>('[data-camera]')) {
+  input.addEventListener('pointerdown', () => {
+    cameraGesture = false;
+  });
+  input.addEventListener('keydown', () => {
+    cameraGesture = false;
+  });
   input.addEventListener('input', () => {
+    if (!cameraGesture) {
+      pushCameraHistory({ ...cam });
+      cameraGesture = true;
+    }
     cam[input.dataset.camera as CameraKey] = Number(input.value);
     applyCameraSettings();
   });
 }
+window.addEventListener('pointerup', () => {
+  cameraGesture = false;
+});
+window.addEventListener('keyup', () => {
+  cameraGesture = false;
+});
+cameraUndo.addEventListener('click', () => {
+  const prev = cameraHistory.pop();
+  if (!prev) return;
+  Object.assign(cam, prev);
+  cameraGesture = false;
+  applyCameraSettings();
+  syncCameraUndo();
+});
 const cameraReset = required<HTMLButtonElement>('.camera-reset');
 cameraReset.addEventListener('click', () => {
+  pushCameraHistory({ ...cam });
   Object.assign(cam, CAMERA_DEFAULTS);
+  cameraGesture = false;
   applyCameraSettings();
 });
 document.addEventListener('pointerdown', (e) => {
@@ -978,17 +1018,57 @@ function setDepthOpen(open: boolean): void {
   saveOpen(DEPTH_OPEN_KEY, open);
 }
 depthToggle.addEventListener('click', () => setDepthOpen(!depthEl.classList.contains('open')));
+// Undo stack: one snapshot per slider gesture or button press, capped at 50.
+const DEPTH_HISTORY_MAX = 50;
+const depthHistory: Record<DepthKey, number>[] = [];
+const depthUndo = required<HTMLButtonElement>('.depth-undo');
+function syncDepthUndo(): void {
+  depthUndo.disabled = depthHistory.length === 0;
+}
+function pushDepthHistory(snapshot: Record<DepthKey, number>): void {
+  depthHistory.push(snapshot);
+  if (depthHistory.length > DEPTH_HISTORY_MAX) depthHistory.shift();
+  syncDepthUndo();
+}
+// A drag fires many input events; only the first one of a gesture pushes.
+let depthGesture = false;
 for (const input of document.querySelectorAll<HTMLInputElement>('[data-depth]')) {
+  input.addEventListener('pointerdown', () => {
+    depthGesture = false;
+  });
+  input.addEventListener('keydown', () => {
+    depthGesture = false;
+  });
   input.addEventListener('input', () => {
+    if (!depthGesture) {
+      pushDepthHistory({ ...depth });
+      depthGesture = true;
+    }
     depth[input.dataset.depth as DepthKey] = Number(input.value);
     applyDepth();
   });
 }
+window.addEventListener('pointerup', () => {
+  depthGesture = false;
+});
+window.addEventListener('keyup', () => {
+  depthGesture = false;
+});
+depthUndo.addEventListener('click', () => {
+  const prev = depthHistory.pop();
+  if (!prev) return;
+  Object.assign(depth, prev);
+  depthGesture = false;
+  applyDepth();
+  syncDepthUndo();
+});
 // Randomize all five sliders across most of each slider's range; the fades
 // stay ordered (each end is drawn after its start) and the caps keep the
 // second value inside the range.
 const depthRandomize = required<HTMLButtonElement>('.depth-randomize');
 depthRandomize.addEventListener('click', () => {
+  pushDepthHistory({ ...depth });
+  depthGesture = false;
   const rnd = (lo: number, hi: number): number => lo + Math.random() * (hi - lo);
   depth.near0 = Math.round(rnd(0, 300));
   depth.near1 = Math.round(Math.min(DEPTH_RANGE.near1[1], depth.near0 + rnd(20, 500)));
