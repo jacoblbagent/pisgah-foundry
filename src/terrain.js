@@ -134,10 +134,11 @@ export function buildChunk(heightAt, seed, k, startZ) {
 
 // Regular-lattice mesh over the same heightfield, used by the alternate
 // surface styles (solid, wireframe, contour). Coarser than the point grid
-// (two steps per quad edge) so the mesh stays cheap to build and to shade.
-export function buildSurfaceMesh(heightAt, k, startZ) {
+// (stepMult point-grid steps per quad edge) so the mesh stays cheap to build
+// and to shade. The wireframe view passes a larger stepMult for a sparser cage.
+export function buildSurfaceMesh(heightAt, k, startZ, stepMult = 2) {
   const { xMin, xMax, step, hMin, hMax, chunkLen } = WORLD;
-  const mStep = step * 2;
+  const mStep = step * stepMult;
   const zHigh = startZ - k * chunkLen;
   const zLow = zHigh - chunkLen;
 

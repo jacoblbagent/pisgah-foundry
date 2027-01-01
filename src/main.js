@@ -253,28 +253,38 @@ const wireMaterial = new THREE.ShaderMaterial({
 
 let surface = 'dots';
 
+// Point-grid steps per quad edge for each mesh surface: the solid/contour fill
+// uses the finer grid, the wireframe view a sparser one (half the rows/columns)
+// so its cage reads as structure instead of a solid hatch.
+const SURFACE_GRID = { fine: 2, wire: 4 };
+
 // Streamed chunks: each entry is one THREE.Points spanning chunkLen in z,
-// plus a lazily built THREE.Mesh used by the non-dot surface styles.
+// plus lazily built THREE.Mesh objects (one per grid resolution) used by the
+// non-dot surface styles.
 // Chunk k covers z in [startZ - (k+1)*chunkLen, startZ - k*chunkLen).
 const chunks = new Map();
 let totalPoints = 0;
 
 function applySurface(ch) {
+  if (!ch.meshes) ch.meshes = {};
   if (surface === 'dots') {
     ch.points.visible = true;
-    if (ch.mesh) ch.mesh.visible = false;
+    for (const mesh of Object.values(ch.meshes)) mesh.visible = false;
     return;
   }
-  if (!ch.mesh) {
-    const { geometry } = buildSurfaceMesh(heightAt, ch.k, FLIGHT.startZ);
-    const mesh = new THREE.Mesh(geometry, solidMaterial);
+  const kind = surface === 'wire' ? 'wire' : 'fine';
+  if (!ch.meshes[kind]) {
+    const { geometry } = buildSurfaceMesh(heightAt, ch.k, FLIGHT.startZ, SURFACE_GRID[kind]);
+    const mesh = new THREE.Mesh(geometry, kind === 'wire' ? wireMaterial : solidMaterial);
     mesh.frustumCulled = false;
     mesh.visible = false;
     scene.add(mesh);
-    ch.mesh = mesh;
+    ch.meshes[kind] = mesh;
   }
-  ch.mesh.material = surface === 'wire' ? wireMaterial : solidMaterial;
-  ch.mesh.visible = true;
+  for (const [key, mesh] of Object.entries(ch.meshes)) {
+    mesh.material = key === 'wire' ? wireMaterial : solidMaterial;
+    mesh.visible = key === kind;
+  }
   ch.points.visible = false;
 }
 
@@ -294,7 +304,7 @@ function addChunk(k) {
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
   scene.add(points);
-  const ch = { k, points, geometry, count, mesh: null };
+  const ch = { k, points, geometry, count, meshes: {} };
   chunks.set(k, ch);
   totalPoints += count;
   applySurface(ch);
@@ -305,9 +315,9 @@ function removeChunk(k) {
   if (!ch) return;
   scene.remove(ch.points);
   ch.geometry.dispose();
-  if (ch.mesh) {
-    scene.remove(ch.mesh);
-    ch.mesh.geometry.dispose();
+  for (const mesh of Object.values(ch.meshes)) {
+    scene.remove(mesh);
+    mesh.geometry.dispose();
   }
   totalPoints -= ch.count;
   chunks.delete(k);
