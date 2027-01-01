@@ -420,9 +420,10 @@ const wireMaterial = new THREE.ShaderMaterial({
   fragmentShader: surfaceFragmentShader,
 });
 
-let surface: SurfaceName = 'dots';
+const SURFACE_DEFAULT: SurfaceName = 'echo';
+let surface: SurfaceName = SURFACE_DEFAULT;
 
-// Chosen surface survives reloads (localStorage); anything unknown falls back to dots.
+// Chosen surface survives reloads (localStorage); anything unknown falls back to the default.
 const SURFACE_KEY = 'pf-surface';
 
 // How each surface draws. `kind` selects what geometry is shown: 'dots' is the
@@ -457,9 +458,9 @@ function isSurfaceName(value: string | null | undefined): value is SurfaceName {
 function savedSurface(): SurfaceName {
   try {
     const s = localStorage.getItem(SURFACE_KEY);
-    return isSurfaceName(s) ? s : 'dots';
+    return isSurfaceName(s) ? s : SURFACE_DEFAULT;
   } catch {
-    return 'dots';
+    return SURFACE_DEFAULT;
   }
 }
 
@@ -527,7 +528,7 @@ function applySurface(ch: Chunk): void {
 }
 
 function setSurface(name: string | undefined): void {
-  const next: SurfaceName = isSurfaceName(name) ? name : 'dots';
+  const next: SurfaceName = isSurfaceName(name) ? name : SURFACE_DEFAULT;
   surface = next;
   try {
     localStorage.setItem(SURFACE_KEY, next);
