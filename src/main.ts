@@ -135,14 +135,17 @@ const state = {
   wrapT: 0,
 };
 
-// Scroll rush: scrolling down fires an impulse (0..1) that multiplies the
-// cruise speed and widens the lens, then decays back to normal flight.
+// Scroll whoosh: scrolling down adds to a target (0..1) that eases up over
+// about half a second and then decays away, so the flight swells into a
+// faster surge and settles back to the cruise instead of jumping to speed.
 const RUSH = {
-  impulse: 0,
-  maxBoost: 55, // speed multiplier at full impulse, on top of the cruise
-  gain: 6, // impulse per unit of scroll progress
-  decay: 1.9, // per-second exponential decay
-  fovKick: 14, // degrees added at full impulse
+  impulse: 0, // eased output, follows target; multiplies speed and lens
+  target: 0, // set by scroll steps, decays on its own
+  maxBoost: 14, // speed multiplier at full impulse, on top of the cruise
+  gain: 2.2, // target added per unit of scroll progress
+  rise: 1.7, // per-second ease toward the target (the whoosh ramp)
+  decay: 0.9, // per-second exponential decay of the target
+  fovKick: 8, // degrees added at full impulse
 };
 
 // ---------------------------------------------------------------- point cloud
@@ -722,8 +725,10 @@ function flightPose(t: number, z: number): { x: number; ground: number } {
 function applyCamera(dt: number): void {
   const t = state.t;
 
-  // Scroll rush impulse decays back to the cruise after each scroll.
-  RUSH.impulse *= Math.exp(-dt * RUSH.decay);
+  // Whoosh: the target decays on its own, the impulse eases toward it so the
+  // speed swells in smoothly and fades back out to the cruise.
+  RUSH.target *= Math.exp(-dt * RUSH.decay);
+  RUSH.impulse += (RUSH.target - RUSH.impulse) * Math.min(1, dt * RUSH.rise);
 
   // advance down the ridge, slower when the tab is throttled; at the south
   // end of the strip dip to ink, jump back to the north end and carry on.
@@ -794,7 +799,7 @@ function readScroll(): void {
   const max = Math.max(1, window.innerHeight);
   const p = Math.min(1, Math.max(0, window.scrollY / max));
   if (p > scrollP && !reduceMotion) {
-    RUSH.impulse = Math.min(1, RUSH.impulse + (p - scrollP) * RUSH.gain);
+    RUSH.target = Math.min(1, RUSH.target + (p - scrollP) * RUSH.gain);
   }
   scrollP = p;
   // Sun cast: point and surface shaders grade toward golden sunlight, the
