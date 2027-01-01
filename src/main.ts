@@ -57,6 +57,7 @@ interface PfDebug {
   setSurface: (name: string | undefined) => void;
   seed: number;
   readonly heightAt: HeightField | null;
+  readonly sizeScale: number;
   chunks: Map<number, Chunk>;
   counts(): PfCounts;
   telemetry(): PfTelemetry;
@@ -154,6 +155,9 @@ const material = new THREE.ShaderMaterial({
     uSizeMin: { value: 2.5 }, // smallest dot, px before pixel ratio
     uSizeMax: { value: 10.5 }, // largest dot, px before pixel ratio
     uSizeNear: { value: 237.0 }, // closest distance the perspective size ramps to
+    // Final size multiplier by screen size: dots are constant in CSS pixels, so
+    // the tuned desktop sizes read chunky on a phone. resize() sets it.
+    uSizeScale: { value: 1 },
     uColLow: { value: new THREE.Color('#2d6b57') },
     uColMid: { value: new THREE.Color('#558a68') },
     uColHigh: { value: new THREE.Color('#9cb987') },
@@ -174,6 +178,7 @@ const material = new THREE.ShaderMaterial({
     uniform float uSizeMin;
     uniform float uSizeMax;
     uniform float uSizeNear;
+    uniform float uSizeScale;
     uniform vec3 uColLow;
     uniform vec3 uColMid;
     uniform vec3 uColHigh;
@@ -222,7 +227,7 @@ const material = new THREE.ShaderMaterial({
       // Raw echo mode shrinks them to pinpoint returns.
       float size = aSize * uPixelRatio * (uSizeGain / max(dist, uSizeNear));
       if (uPointMode > 1.5) size *= 0.72;
-      gl_PointSize = clamp(size, uSizeMin * uPixelRatio, uSizeMax * uPixelRatio);
+      gl_PointSize = clamp(size, uSizeMin * uPixelRatio, uSizeMax * uPixelRatio) * uSizeScale;
 
       // Colour ramp depends on the lidar style: local relief (deep pine in
       // the hollows, lichen on the crests), canopy depth (dark ground to pale
@@ -621,10 +626,23 @@ function resize(): void {
     renderer.setSize(w, h, false);
     material.uniforms.uPixelRatio.value = pr;
     material.uniforms.uViewport.value.set(w * pr, h * pr);
+    material.uniforms.uSizeScale.value = deviceDotScale(w, h);
   }
   camera.aspect = w / h;
   camera.fov = responsiveFov();
   camera.updateProjectionMatrix();
+}
+
+// Dot size multiplier keyed on the short side of the window, so orientation
+// does not matter: 0.55 on phones (<=480), ramping to 1 by tablet width (768).
+// Only phone-sized viewports shrink; laptops and desktops keep the tuned sizes.
+// Sized by viewport, not user agent, and applied as a multiplier so the depth
+// sliders keep their tuned proportions on every device.
+function deviceDotScale(w: number, h: number): number {
+  const short = Math.min(w, h);
+  if (short <= 480) return 0.55;
+  if (short >= 768) return 1;
+  return 0.55 + ((short - 480) / (768 - 480)) * 0.45;
 }
 
 // Portrait screens get a wider lens so the ridges still fill the frame; the
@@ -1124,6 +1142,9 @@ window.__pf = {
     return heightAt;
   },
   chunks,
+  get sizeScale() {
+    return material.uniforms.uSizeScale.value;
+  },
   counts() {
     return {
       seed: SEED,
