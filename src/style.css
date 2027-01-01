@@ -575,14 +575,6 @@ body.ready #scene {
   opacity: 0;
   pointer-events: none;
 }
-.contact-title {
-  margin: 0;
-  font-size: clamp(44px, 9vw, 120px);
-  font-weight: 600;
-  letter-spacing: -0.045em;
-  line-height: 0.95;
-  text-shadow: 0 2px 28px rgba(7, 13, 10, 0.55);
-}
 .contact-email {
   pointer-events: auto;
   padding-bottom: 4px;
