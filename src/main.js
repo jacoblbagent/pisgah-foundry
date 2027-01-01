@@ -253,6 +253,18 @@ const wireMaterial = new THREE.ShaderMaterial({
 
 let surface = 'dots';
 
+// Chosen surface survives reloads (localStorage); anything unknown falls back to dots.
+const SURFACE_KEY = 'pf-surface';
+const SURFACE_NAMES = ['dots', 'solid', 'wire', 'contour'];
+function savedSurface() {
+  try {
+    const s = localStorage.getItem(SURFACE_KEY);
+    return SURFACE_NAMES.includes(s) ? s : 'dots';
+  } catch {
+    return 'dots';
+  }
+}
+
 // Point-grid steps per quad edge for each mesh surface: the solid/contour fill
 // uses the finer grid, the wireframe view a sparser one (half the rows/columns)
 // so its cage reads as structure instead of a solid hatch.
@@ -289,7 +301,13 @@ function applySurface(ch) {
 }
 
 function setSurface(name) {
+  if (!SURFACE_NAMES.includes(name)) name = 'dots';
   surface = name;
+  try {
+    localStorage.setItem(SURFACE_KEY, name);
+  } catch {
+    // private mode or storage disabled: selection just won't persist
+  }
   surfaceUniforms.uMode.value = name === 'contour' ? 1 : 0;
   for (const ch of chunks.values()) applySurface(ch);
   for (const btn of document.querySelectorAll('[data-surface]')) {
@@ -448,7 +466,7 @@ for (const el of document.querySelectorAll('[data-placeholder]')) {
 for (const btn of document.querySelectorAll('[data-surface]')) {
   btn.addEventListener('click', () => setSurface(btn.dataset.surface));
 }
-setSurface('dots');
+setSurface(savedSurface());
 
 // ---------------------------------------------------------------- debug hooks
 window.__pf = {

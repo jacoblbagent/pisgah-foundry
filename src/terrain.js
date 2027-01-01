@@ -16,9 +16,25 @@ export const WORLD = {
   lookAhead: 4, // chunks kept ahead of the drone
 };
 
-const RIDGE_ANGLE = 0.36; // radians; ridges lean to the right of the flight path
+const RIDGE_ANGLE = 0.95; // radians; ridges cross the flight view obliquely, receding in layers
 const COS_A = Math.cos(RIDGE_ANGLE);
 const SIN_A = Math.sin(RIDGE_ANGLE);
+
+// One fold of the ridge-and-valley province: parallel ridges are long crests
+// separated by V-shaped hollows. `t` runs 0 at the valley floor to 1 at the
+// crest line; the exponent keeps the hollows linear (V) and gives the crest a
+// narrow rounded top rather than a broad dome.
+function ridgeFold(t) {
+  const u = 1 - t;
+  return 1 - Math.pow(u, 1.5);
+}
+
+// Triangle wave over a phase: 1 on integer crest lines, 0 in the hollows
+// between them.
+function foldPhase(phase) {
+  const f = phase - Math.floor(phase);
+  return 1 - Math.abs(2 * f - 1);
+}
 
 // Build the height function for one seed. Every chunk samples the same
 // function, so heights are continuous across chunk seams.
@@ -26,48 +42,77 @@ export function makeHeightField(seed = 1735) {
   const noise = makeNoise2D(seed);
   const warpNoise = makeNoise2D((seed ^ 0x9e3779b1) >>> 0);
   const macroNoise = makeNoise2D((seed ^ 0x51ed270b) >>> 0);
+  const detailNoise = makeNoise2D((seed ^ 0x27d4eb2f) >>> 0);
+
+  // Primary folds run along the main (RIDGE_ANGLE) axis, about 470 units
+  // apart: wide enough that the slopes read as long mountain sides rather
+  // than steep cones.
+  const PRIMARY_SPACING = 410;
+  // A second set of spurs branches off at a shallower angle, wider and lower.
+  const SPUR_ANGLE = RIDGE_ANGLE + 0.78;
+  const SPUR_COS = Math.cos(SPUR_ANGLE);
+  const SPUR_SIN = Math.sin(SPUR_ANGLE);
+  const SPUR_SPACING = 880;
 
   return function heightAt(x, z) {
     // Rotated coordinates: p runs across the ridges, q runs along them.
     let p = x * COS_A - z * SIN_A;
-    let q = x * SIN_A + z * COS_A;
+    const q = x * SIN_A + z * COS_A;
 
-    // Gentle domain warp so ridge lines bend like folded rock instead of ruling straight.
-    p += warpNoise(p * 0.0013 + 4.1, q * 0.0007 - 2.3) * 150;
-    q += warpNoise(p * 0.0006 - 8.7, q * 0.0011 + 5.2) * 130;
+    // The fold axis meanders slowly along its length, so crests sweep as long
+    // curves instead of ruling straight lines.
+    p += warpNoise(q * 0.0009 + 3.7, p * 0.00028 - 1.9) * 70;
+    p += warpNoise(q * 0.00042 - 5.1, p * 0.00018 + 2.4) * 130;
 
-    // Ridged multifractal: zero crossings of the noise become sharp crests.
-    // Each octave is rotated a little so crests wander instead of stacking into needles.
-    let sum = 0;
+    // Ridge spacing breathes a little along the chain.
+    const spacing = PRIMARY_SPACING * (1 + 0.13 * macroNoise(q * 0.0010 + 9.3, p * 0.0005 + 1.1));
+    const primary = ridgeFold(foldPhase(p / spacing));
+
+    // Spurs: the same fold shape on a wider, shallow-angle lattice.
+    let p2 = x * SPUR_COS - z * SPUR_SIN;
+    const q2 = x * SPUR_SIN + z * SPUR_COS;
+    p2 += warpNoise(q2 * 0.0008 - 2.2, p2 * 0.00035 + 6.6) * 120;
+    const spur = ridgeFold(foldPhase(p2 / SPUR_SPACING));
+
+    // Rounded ridged noise for the irregular side spurs and interlocking
+    // hollows that keep the fold lattice from reading as a plowed field.
+    let ridges = 0;
     let amp = 1;
     let norm = 0;
-    let fp = 0.00175;
-    let fq = 0.0005;
-    for (let i = 0; i < 6; i++) {
-      const rot = i * 0.38;
-      const cp = p * Math.cos(rot) - q * Math.sin(rot) * 0.5;
-      const cq = p * Math.sin(rot) * 0.5 + q * Math.cos(rot);
+    let fp = 0.0016;
+    let fq = 0.00075;
+    for (let i = 0; i < 4; i++) {
+      const rot = i * 0.42;
+      const cp = p * Math.cos(rot) - q * Math.sin(rot) * 0.7;
+      const cq = p * Math.sin(rot) * 0.7 + q * Math.cos(rot);
       const n = noise(cp * fp + i * 13.7, cq * fq - i * 7.3);
-      // Smooth |n| (eps 0.07) blunts the zero-crossing cusps so crests read as
-      // rounded Appalachian ridges instead of needle cones.
-      let r = 1.07 - Math.sqrt(n * n + 0.0049);
+      // Smooth |n| blunts the zero-crossing cusps into rounded crests.
+      let r = 1.06 - Math.sqrt(n * n + 0.012);
       r = Math.max(0, r);
       r *= r;
-      sum += r * amp;
+      ridges += r * amp;
       norm += amp;
-      amp *= 0.4;
+      amp *= 0.46;
       fp *= 2.05;
-      fq *= 2.03;
+      fq *= 1.98;
     }
-    let h = sum / norm; // 0..1, crests high
+    ridges /= norm;
 
-    // Deepen the valleys and keep the crests sharp.
-    h = Math.pow(h, 1.42);
+    // Hollows stay low and crests stack where the sets cross.
+    let h = primary * 0.62 + spur * 0.10 + ridges * 0.28;
+    h = Math.pow(h, 1.28); // deepen the hollows, keep the crests defined
+
+    // Broad saddles: crests dip and rise gently along their own length.
+    const saddle = 0.78 + 0.22 * (0.5 + 0.5 * macroNoise(q * 0.0011 + 11.0, p * 0.0007 - 4.0));
+    h *= saddle;
 
     // Some massifs stand taller than others.
     const macro = 0.66 + 0.34 * (0.5 + 0.5 * macroNoise(x * 0.00042 + 17.3, z * 0.00031 - 9.1));
 
-    return h * 290 * macro - 28;
+    // Soft mid-scale roughness so slopes are not glass-smooth; no fine teeth.
+    const detail = noise(x * 0.0052 + 3.1, z * 0.0052 - 7.7) * 7 + detailNoise(x * 0.013, z * 0.013) * 2;
+
+    return h * 300 * macro - 28 + detail;
   };
 }
 
