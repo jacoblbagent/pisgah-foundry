@@ -41,6 +41,8 @@ export interface HeightField {
   (x: number, z: number): number;
   /** Canopy depth in world units at world (x, z); 0 where there are no returns above ground. */
   canopyAt(x: number, z: number): number;
+  /** Local-relief tone 0..1 at world (x, z): baked lidar B channel, 0 valley floor to 1 crest. */
+  toneAt(x: number, z: number): number;
 }
 
 export interface Chunk {
@@ -80,11 +82,14 @@ export async function loadTerrain(base = './data/'): Promise<HeightField> {
   const n = cols * rows;
   const heights = new Float32Array(n);
   const canopy = new Float32Array(n);
+  const tones = new Float32Array(n);
   const h = hpx.data;
   for (let i = 0; i < n; i++) {
     const v = (h[i * 4] << 8) | h[i * 4 + 1];
     heights[i] = (elevMin + (v / 65535) * (elevMax - elevMin)) / metresPerUnit;
     canopy[i] = (cpx.data[i * 4] / 255) * (canopyMax / metresPerUnit);
+    // B channel: local-relief tone, 0 valley floor to 255 crest (tools/lidar-bake.py).
+    tones[i] = h[i * 4 + 2] / 255;
   }
 
   // Bilinear sample of a cell grid at world (x, z).
@@ -104,6 +109,7 @@ export async function loadTerrain(base = './data/'): Promise<HeightField> {
 
   const heightAt = ((x: number, z: number) => sample(heights, x, z)) as HeightField;
   heightAt.canopyAt = (x, z) => Math.max(0, sample(canopy, x, z));
+  heightAt.toneAt = (x, z) => clamp(sample(tones, x, z), 0, 1);
 
   return heightAt;
 }
@@ -199,6 +205,7 @@ export function buildSurfaceMesh(
   const positions = new Float32Array(total * 3);
   const normals = new Float32Array(total * 3);
   const elevs = new Float32Array(total);
+  const tones = new Float32Array(total);
   const e = step; // sample distance for the analytic slope
   let i = 0;
   for (let iz = 0; iz < nz; iz++) {
@@ -210,6 +217,7 @@ export function buildSurfaceMesh(
       positions[i * 3 + 1] = h;
       positions[i * 3 + 2] = z;
       elevs[i] = Math.min(1, Math.max(0, (h - hMin) / span));
+      tones[i] = heightAt.toneAt(x, z);
       // Slope from the heightfield itself (not the grid), so boundary rows
       // get the same normal in both neighbours and chunk seams stay invisible.
       const dx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e);
@@ -243,6 +251,7 @@ export function buildSurfaceMesh(
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geometry.setAttribute('aElev', new THREE.BufferAttribute(elevs, 1));
+  geometry.setAttribute('aTone', new THREE.BufferAttribute(tones, 1));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   geometry.boundingSphere = new THREE.Sphere(
     new THREE.Vector3(0, 100, (zLow + zHigh) / 2),

@@ -293,15 +293,26 @@ const material = new THREE.ShaderMaterial({
       c = mix(c, uColScan, scan * 0.85);
 
       // Sun cast (uSun 0..1, driven by page scroll): the ridge walks into
-      // golden sunlight. Saturation and exposure rise, the ramp tints warm,
-      // and high crests catch a bright gold highlight while hollows stay deep.
-      float sunLit = smoothstep(0.20, 0.95, aTone);
+      // late-day mountain light. Base colour first gains saturation and
+      // exposure, then shifts toward a real-ridge palette keyed on local
+      // relief (aTone) and height (aElev): cool blue in the hollows, pine
+      // green on the flanks, sunlit meadow lime on the benches, golden amber
+      // on the crests and alpenglow rose on the highest summits.
+      float sunLit = smoothstep(0.18, 0.92, aTone);
+      float summit = smoothstep(0.52, 0.95, aElev);
+      vec3 cBlue = vec3(0.12, 0.30, 0.52);
+      vec3 cPine = vec3(0.10, 0.46, 0.20);
+      vec3 cLime = vec3(0.58, 0.74, 0.18);
+      vec3 cAmber = vec3(1.00, 0.68, 0.20);
+      vec3 cRose = vec3(1.00, 0.40, 0.42);
+      vec3 mtn = mix(cBlue, cPine, smoothstep(0.0, 0.30, aTone));
+      mtn = mix(mtn, cLime, smoothstep(0.25, 0.62, aTone) * (1.0 - 0.6 * summit));
+      mtn = mix(mtn, cAmber, smoothstep(0.55, 0.88, aTone));
+      mtn = mix(mtn, cRose, summit * sunLit * 0.85);
       float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      vec3 warm = vec3(1.0, 0.80, 0.50);
-      vec3 vivid = mix(vec3(lum), c, 1.0 + 1.2 * uSun);
-      vivid *= 1.0 + 0.30 * uSun;
-      vivid = mix(vivid, vivid * warm * 1.5, uSun * 0.78);
-      c = vivid + warm * uSun * (0.04 + 0.42 * sunLit);
+      vec3 vivid = mix(vec3(lum), c, 1.0 + 1.15 * uSun);
+      vivid *= 1.0 + 0.35 * uSun;
+      c = mix(vivid, mtn, uSun * 0.82) + cAmber * uSun * 0.10 * sunLit;
 
       // Calm shimmer, never a flicker.
       float tw = 0.9 + 0.1 * sin(uTime * 0.55 + aRand * 6.2831);
@@ -309,12 +320,13 @@ const material = new THREE.ShaderMaterial({
       float farFade = 1.0 - smoothstep(uFarFade.x, uFarFade.y, dist);
       float nearFade = smoothstep(uNearFade.x, uNearFade.y, dist);
       vAlpha = farFade * nearFade * tw * (0.72 + 0.28 * aTone);
-      vColor = c * (1.0 + scan * 0.7) * mix(0.75, 0.88, uSun);
+      vColor = c * (1.0 + scan * 0.7) * mix(0.75, 1.0, uSun);
       // Thinned points carry the weight of the ones they stand in for.
       float comp = clamp(1.0 / max(keep, 0.125), 1.0, 8.0);
       // Fade a freshly streamed chunk up over CHUNK_FADE_S instead of popping in.
       float born = smoothstep(0.0, ${CHUNK_FADE_S.toFixed(1)}, uNow - aBirth);
-      vAlpha = clamp((vAlpha + scan * 0.22) * comp, 0.0, 1.0) * born;
+      // Sunlit dots read a little stronger alongside their brighter colour.
+      vAlpha = clamp((vAlpha + scan * 0.22) * comp * (1.0 + 0.25 * uSun), 0.0, 1.0) * born;
 
       gl_Position = projectionMatrix * mv;
     }
@@ -394,10 +406,23 @@ const surfaceVertexShader = /* glsl */ `
     // Lighting and sweep as one scalar so the topology modes can rebuild the
     // base colour (bands, slope) without losing the scan highlight.
     vLit = lit * (1.0 + scan * 0.7) * 0.82;
-    // Sun cast (uSun): a warm key from the upper right lifts the sun-facing
-    // slopes toward gold; the fragment shader grades saturation and warmth.
+    // Sun cast (uSun): the same real-ridge palette as the lidar dots — blue
+    // hollows, pine flanks, meadow lime, amber crests, rose summits — mixed
+    // in over the lit colour and shaded by a warm sun key from upper right.
+    float sunLit = smoothstep(0.18, 0.92, aTone);
+    float summit = smoothstep(0.52, 0.95, aElev);
+    vec3 mBlue = vec3(0.12, 0.30, 0.52);
+    vec3 mPine = vec3(0.10, 0.46, 0.20);
+    vec3 mLime = vec3(0.58, 0.74, 0.18);
+    vec3 mAmber = vec3(1.00, 0.68, 0.20);
+    vec3 mRose = vec3(1.00, 0.40, 0.42);
+    vec3 mtn = mix(mBlue, mPine, smoothstep(0.0, 0.30, aTone));
+    mtn = mix(mtn, mLime, smoothstep(0.25, 0.62, aTone) * (1.0 - 0.6 * summit));
+    mtn = mix(mtn, mAmber, smoothstep(0.55, 0.88, aTone));
+    mtn = mix(mtn, mRose, summit * sunLit * 0.85);
     float sunSide = clamp(dot(n, normalize(vec3(0.42, 0.58, -0.70))), 0.0, 1.0);
-    vColor = c * vLit + vec3(1.0, 0.80, 0.50) * uSun * sunSide * 0.35;
+    mtn *= 0.50 + 0.85 * sunSide;
+    vColor = mix(c * vLit, mtn, uSun * 0.80) + mAmber * uSun * 0.06;
     vElev = aElev;
     // Steepness from the shading normal: 0 on flat ground, rising with slope.
     vSlope = 1.0 - clamp(n.y, 0.0, 1.0);
@@ -420,14 +445,15 @@ const surfaceFragmentShader = /* glsl */ `
   varying float vLit;
   varying float vSlope;
 
-  // Same sun cast as the lidar dots: saturation and exposure rise, the color
-  // warms toward gold, plus a faint golden lift on everything.
+  // Sun grade for the mesh views: the ridge palette is mixed in per vertex
+  // over in the vertex shader; this only lifts saturation and exposure and
+  // adds a faint golden cast (not a heavy tint, which would flatten the
+  // palette back to one colour).
   vec3 sunGrade(vec3 c, float sun) {
     float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    vec3 vivid = mix(vec3(lum), c, 1.0 + 1.1 * sun);
-    vivid *= 1.0 + 0.28 * sun;
-    vivid = mix(vivid, vivid * vec3(1.5, 1.2, 0.75), sun * 0.78);
-    return vivid + vec3(1.0, 0.80, 0.50) * sun * 0.06;
+    vec3 vivid = mix(vec3(lum), c, 1.0 + 0.9 * sun);
+    vivid *= 1.0 + 0.22 * sun;
+    return vivid + vec3(1.0, 0.72, 0.30) * sun * 0.05;
   }
 
   void main() {
@@ -638,11 +664,23 @@ function addCanopyAttribute(geometry: THREE.BufferGeometry, h: HeightField): voi
   geometry.setAttribute('aCanopy', new THREE.BufferAttribute(canopy, 1));
 }
 
+// Local-relief tone 0..1 per point, from the baked lidar B channel: the
+// elevation ramp, the sun palette and the crest highlight all key on aTone.
+function addToneAttribute(geometry: THREE.BufferGeometry, h: HeightField): void {
+  const pos = geometry.getAttribute('position');
+  const tone = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    tone[i] = h.toneAt(pos.getX(i), pos.getZ(i));
+  }
+  geometry.setAttribute('aTone', new THREE.BufferAttribute(tone, 1));
+}
+
 function addChunk(k: number): void {
   const h = heightAt;
   if (!h) return;
   const { geometry, count } = buildChunk(h, SEED, k, FLIGHT.startZ);
   addCanopyAttribute(geometry, h);
+  addToneAttribute(geometry, h);
   // Stream in gradually: the chunk fades up over CHUNK_FADE_S from its aBirth
   // timestamp instead of popping in whole (see CHUNK_FADE_S for why this is an
   // attribute and not a per-chunk uniform).
