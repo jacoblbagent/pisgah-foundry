@@ -733,9 +733,22 @@ function ensureChunks(): void {
 }
 
 // ---------------------------------------------------------------- sizing
+// Size from the fixed #stage box (pinned to 100lvh in CSS), not from
+// window.innerHeight: mobile browsers collapse their bottom bar on scroll and
+// report a taller innerHeight mid-gesture, which would resize the canvas and
+// slide the whole scene up the screen. The stage box only changes on a real
+// layout change (rotation, desktop window resize).
+let sizedW = 0;
+let sizedH = 0;
 function resize(): void {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const w = stage.clientWidth;
+  const h = stage.clientHeight;
+  // Re-setting the canvas to the same size clears the drawing buffer for a
+  // frame, so ignore no-op resizes (mobile chrome fires resize on every bar
+  // collapse).
+  if (w === sizedW && h === sizedH) return;
+  sizedW = w;
+  sizedH = h;
   if (renderer) {
     // Same 1.5x floor as the material uniform: supersample DPR-1 screens.
     const pr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 1.75);
@@ -868,7 +881,7 @@ const sunGlow = required<HTMLElement>('.sun-glow');
 let scrollP = 0;
 let lastSun = -1;
 function readScroll(): void {
-  const max = Math.max(1, window.innerHeight);
+  const max = Math.max(1, stage.clientHeight || window.innerHeight);
   const p = Math.min(1, Math.max(0, window.scrollY / max));
   if (p > scrollP && !reduceMotion) {
     RUSH.target = Math.min(1, RUSH.target + (p - scrollP) * RUSH.gain);
