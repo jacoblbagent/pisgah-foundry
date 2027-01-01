@@ -979,6 +979,17 @@ document.addEventListener('pointerdown', (e) => {
   if (cameraEl.contains(e.target as Node | null)) return;
   setCameraOpen(false);
 });
+// Warm top-right glow layer (glow.png); shown by default, persisted separately
+// from the camera values since it is a layer toggle, not a slider.
+const GLOW_KEY = 'pf-glow';
+const glowInput = required<HTMLInputElement>('[data-glow]');
+function setGlow(on: boolean): void {
+  document.body.classList.toggle('glow-off', !on);
+  glowInput.checked = on;
+  localStorage.setItem(GLOW_KEY, on ? '1' : '0');
+}
+glowInput.addEventListener('change', () => setGlow(glowInput.checked));
+setGlow(localStorage.getItem(GLOW_KEY) !== '0');
 applyCameraSettings();
 setCameraOpen(loadOpen(CAMERA_OPEN_KEY));
 

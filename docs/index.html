@@ -19,13 +19,14 @@
         window.__errors.push(String((e && e.message) || e));
       });
     </script>
-    <script type="module" crossorigin src="./assets/index-E712RSie.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-LatVxiEH.css">
+    <script type="module" crossorigin src="./assets/index-Bq4WoQx_.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CwTlya5C.css">
   </head>
   <body>
     <div id="stage">
       <canvas id="scene" aria-hidden="true"></canvas>
       <div class="veil" aria-hidden="true"></div>
+      <div class="veil veil-glow" aria-hidden="true"></div>
       <div class="grain" aria-hidden="true"></div>
 
       <header class="site-head">
@@ -133,6 +134,10 @@
               <label class="camera-row">
                 <span>bob <b data-camera-val="bob"></b></span>
                 <input type="range" data-camera="bob" min="0" max="3" step="0.1" />
+              </label>
+              <label class="camera-row camera-check">
+                <span>glow</span>
+                <input type="checkbox" data-glow checked />
               </label>
               <div class="panel-actions">
                 <button type="button" class="camera-undo" disabled>undo</button>

@@ -51,30 +51,38 @@ def main():
     layers.append(layer(a, (7, 13, 10)))
 
     # warm glow: radial-gradient(70% 55% at 76% 6%, rgba(242,228,184,.07), transparent 62%)
+    # Baked as its own layer (glow.png) so the camera panel can toggle it.
     t = np.hypot((u - 0.76) / 0.70, (v - 0.06) / 0.55)
-    layers.append(layer(0.07 * (1.0 - smoothstep(0.0, 0.62, t)), (242, 228, 184)))
+    glow = layer(0.07 * (1.0 - smoothstep(0.0, 0.62, t)), (242, 228, 184))
 
-    # Composite the layers bottom-to-top in premultiplied space.
-    P = np.zeros((H, W, 3))
-    A = np.zeros((H, W))
-    for a, c in layers:
-        aa = a[..., None]
-        P = c * aa + P * (1.0 - aa)
-        A = a + A * (1.0 - a)
+    def bake(parts, name, seed):
+        # Composite the layers bottom-to-top in premultiplied space.
+        P = np.zeros((H, W, 3))
+        A = np.zeros((H, W))
+        for a, c in parts:
+            aa = a[..., None]
+            P = c * aa + P * (1.0 - aa)
+            A = a + A * (1.0 - a)
 
-    # Straight colour + alpha, quantised to 8-bit with white-noise dither
-    # (uniform +-0.5 LSB): no periodic pattern, so it reads as grain and never
-    # beats against the pixel grid.
-    rng = np.random.default_rng(1735)
-    dith = rng.random((H, W))
-    safe = np.where(A > 0, A, 1.0)[..., None]
-    straight = P / safe
-    rgb8 = np.clip(np.floor(straight * 255.0 + dith[..., None]), 0, 255)
-    a8 = np.clip(np.floor(A * 255.0 + dith), 0, 255)
+        # Straight colour + alpha, quantised to 8-bit with white-noise dither
+        # (uniform +-0.5 LSB): no periodic pattern, so it reads as grain and never
+        # beats against the pixel grid.
+        rng = np.random.default_rng(seed)
+        dith = rng.random((H, W))
+        safe = np.where(A > 0, A, 1.0)[..., None]
+        straight = P / safe
+        rgb8 = np.clip(np.floor(straight * 255.0 + dith[..., None]), 0, 255)
+        a8 = np.clip(np.floor(A * 255.0 + dith), 0, 255)
 
-    out = np.dstack([rgb8, a8]).astype(np.uint8)
-    Image.fromarray(out, "RGBA").save("src/assets/veil.png", optimize=True)
-    print("src/assets/veil.png", W, "x", H)
+        out = np.dstack([rgb8, a8]).astype(np.uint8)
+        Image.fromarray(out, "RGBA").save(name, optimize=True)
+        print(name, W, "x", H)
+
+    # veil.png carries the vignette, fades and middle band; glow.png the warm
+    # top-right light, stacked above it by .veil-glow so the composite is
+    # identical to baking all four together.
+    bake(layers, "src/assets/veil.png", 1735)
+    bake([glow], "src/assets/glow.png", 1735)
 
 
 if __name__ == "__main__":

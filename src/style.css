@@ -90,6 +90,13 @@ body.ready #scene {
   background-repeat: no-repeat;
 }
 
+.veil-glow {
+  background-image: url('./assets/glow.png');
+}
+.glow-off .veil-glow {
+  display: none;
+}
+
 .grain {
   position: absolute;
   inset: 0;
@@ -408,6 +415,43 @@ body.ready #scene {
   gap: 2px;
   padding: 4px 0;
   cursor: pointer;
+}
+.camera-row.camera-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0 4px;
+}
+.camera-check input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 26px;
+  height: 14px;
+  margin: 0;
+  border-radius: 7px;
+  background: rgba(237, 241, 228, 0.18);
+  cursor: pointer;
+  position: relative;
+  transition: background 120ms ease;
+}
+.camera-check input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(237, 241, 228, 0.55);
+  transition: transform 120ms ease, background 120ms ease;
+}
+.camera-check input[type='checkbox']:checked {
+  background: rgba(138, 167, 122, 0.45);
+}
+.camera-check input[type='checkbox']:checked::after {
+  transform: translateX(12px);
+  background: rgba(237, 241, 228, 0.9);
 }
 .depth-row span,
 .camera-row span {
