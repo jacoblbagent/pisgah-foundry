@@ -1,29 +1,96 @@
 // Pisgah Foundry landing hero: a lidar point cloud of the Mount Pisgah ridge in
 // North Carolina, flown by a drone at a slow, steady cruise. Heights and
-// canopy are baked from real USGS lidar (see src/terrain.js and
+// canopy are baked from real USGS lidar (see src/terrain.ts and
 // tools/lidar-bake.py); chunks are built ahead of the drone and dropped behind
 // it, and the flight turns around at the south end of the strip.
 
 import * as THREE from 'three';
 import './style.css';
-import { buildChunk, buildSurfaceMesh, loadTerrain, WORLD, WORLD_END_Z, FLIGHT_START_Z, FLIGHT_END_Z } from './terrain.js';
+import {
+  buildChunk,
+  buildSurfaceMesh,
+  loadTerrain,
+  WORLD,
+  FLIGHT_START_Z,
+  FLIGHT_END_Z,
+  type HeightField,
+} from './terrain';
 
-const canvas = document.getElementById('scene');
-const stage = document.getElementById('stage');
+type MeshKind = 'fine' | 'wire' | 'facet';
+type SurfaceKind = MeshKind | 'dots';
+const SURFACE_NAMES = ['solid', 'wire', 'facet', 'dots', 'canopy', 'echo', 'contour', 'bands', 'slope'] as const;
+type SurfaceName = (typeof SURFACE_NAMES)[number];
+
+interface Chunk {
+  k: number;
+  points: THREE.Points;
+  geometry: THREE.BufferGeometry;
+  count: number;
+  meshes: Partial<Record<MeshKind, THREE.Mesh>>;
+  occluder: THREE.Mesh | null;
+}
+
+interface PfCounts {
+  seed: number;
+  chunks: number;
+  chunkKeys: number[];
+  points: number;
+  calls: number;
+  triangles: number;
+  errors: string[];
+}
+
+interface PfTelemetry {
+  x: number;
+  y: number;
+  z: number;
+  fov: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+}
+
+interface PfDebug {
+  state: typeof state;
+  camera: THREE.PerspectiveCamera;
+  renderer: THREE.WebGLRenderer | undefined;
+  setSurface: (name: string | undefined) => void;
+  seed: number;
+  readonly heightAt: HeightField | null;
+  chunks: Map<number, Chunk>;
+  counts(): PfCounts;
+  telemetry(): PfTelemetry;
+}
+
+declare global {
+  interface Window {
+    __errors: string[];
+    __pf: PfDebug;
+  }
+}
+
+function required<T extends Element>(selector: string): T {
+  const node = document.querySelector<T>(selector);
+  if (!node) throw new Error(`missing required element: ${selector}`);
+  return node;
+}
+
+const canvas = required<HTMLCanvasElement>('#scene');
+const stage = required<HTMLElement>('#stage');
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // The terrain is fixed real lidar; the seed only jitters the point lattice,
 // so ?seed=<n> gives a different scatter over the same mountains.
-const seedParam = parseInt(new URLSearchParams(location.search).get('seed'), 10);
+const seedParam = parseInt(new URLSearchParams(location.search).get('seed') ?? '', 10);
 const SEED = Number.isFinite(seedParam) ? seedParam >>> 0 : 1735;
-let heightAt = null;
+let heightAt: HeightField | null = null;
 
-let renderer;
+let renderer: THREE.WebGLRenderer | undefined;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 } catch (err) {
-  window.__errors.push('webgl: ' + err.message);
+  window.__errors.push('webgl: ' + (err instanceof Error ? err.message : String(err)));
   stage.classList.add('no-webgl');
 }
 
@@ -329,17 +396,16 @@ const wireMaterial = new THREE.ShaderMaterial({
   fragmentShader: surfaceFragmentShader,
 });
 
-let surface = 'dots';
+let surface: SurfaceName = 'dots';
 
 // Chosen surface survives reloads (localStorage); anything unknown falls back to dots.
 const SURFACE_KEY = 'pf-surface';
-const SURFACE_NAMES = ['solid', 'wire', 'facet', 'dots', 'canopy', 'echo', 'contour', 'bands', 'slope'];
 
 // How each surface draws. `kind` selects what geometry is shown: 'dots' is the
 // lidar point cloud, 'fine' the filled mesh, 'wire' the sparse cage, 'facet'
 // the flat-shaded triangle mesh. `mode` is the mesh shader mode, `pointMode`
 // the point shader mode.
-const SURFACE_KIND = {
+const SURFACE_KIND: Record<SurfaceName, SurfaceKind> = {
   solid: 'fine',
   wire: 'wire',
   facet: 'facet',
@@ -350,13 +416,24 @@ const SURFACE_KIND = {
   bands: 'fine',
   slope: 'fine',
 };
-const SURFACE_MODE = { solid: 0, wire: 0, facet: 0, contour: 1, bands: 2, slope: 3 };
-const POINT_MODE = { dots: 0, canopy: 1, echo: 2 };
+const SURFACE_MODE: Partial<Record<SurfaceName, number>> = {
+  solid: 0,
+  wire: 0,
+  facet: 0,
+  contour: 1,
+  bands: 2,
+  slope: 3,
+};
+const POINT_MODE: Partial<Record<SurfaceName, number>> = { dots: 0, canopy: 1, echo: 2 };
 
-function savedSurface() {
+function isSurfaceName(value: string | null | undefined): value is SurfaceName {
+  return value != null && (SURFACE_NAMES as readonly string[]).includes(value);
+}
+
+function savedSurface(): SurfaceName {
   try {
     const s = localStorage.getItem(SURFACE_KEY);
-    return SURFACE_NAMES.includes(s) ? s : 'dots';
+    return isSurfaceName(s) ? s : 'dots';
   } catch {
     return 'dots';
   }
@@ -366,30 +443,31 @@ function savedSurface() {
 // fill uses the finer grid, the wireframe view a sparser one (half the rows
 // and columns) so its cage reads as structure instead of a solid hatch, and
 // facets one step coarser still to keep the triangle count down.
-const SURFACE_GRID = { fine: 2, wire: 4, facet: 3 };
+const SURFACE_GRID: Record<MeshKind, number> = { fine: 2, wire: 4, facet: 3 };
 
 // Streamed chunks: each entry is one THREE.Points spanning chunkLen in z,
 // plus lazily built THREE.Mesh objects (one per mesh kind) used by the
 // non-dot surface styles.
 // Chunk k covers z in [startZ - (k+1)*chunkLen, startZ - k*chunkLen).
-const chunks = new Map();
+const chunks = new Map<number, Chunk>();
 let totalPoints = 0;
 
 // Flat-shaded copy of a surface mesh: drop the index and give every triangle
 // its own face normal so the shader lights each facet as a plane.
-function facetGeometry(geometry) {
+function facetGeometry(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   const flat = geometry.toNonIndexed();
   flat.computeVertexNormals();
   geometry.dispose();
   return flat;
 }
 
-function applySurface(ch) {
-  if (!ch.meshes) ch.meshes = {};
+function applySurface(ch: Chunk): void {
+  const h = heightAt;
+  if (!h) return;
   const kind = SURFACE_KIND[surface];
   if (kind === 'dots') {
     if (!ch.occluder) {
-      const { geometry } = buildSurfaceMesh(heightAt, ch.k, FLIGHT.startZ, SURFACE_GRID.fine);
+      const { geometry } = buildSurfaceMesh(h, ch.k, FLIGHT.startZ, SURFACE_GRID.fine);
       const mesh = new THREE.Mesh(geometry, occluderMaterial);
       mesh.frustumCulled = false;
       mesh.position.y = -0.6;
@@ -399,12 +477,15 @@ function applySurface(ch) {
     }
     ch.occluder.visible = true;
     ch.points.visible = true;
-    for (const mesh of Object.values(ch.meshes)) mesh.visible = false;
+    for (const key of Object.keys(ch.meshes) as MeshKind[]) {
+      const mesh = ch.meshes[key];
+      if (mesh) mesh.visible = false;
+    }
     return;
   }
   if (ch.occluder) ch.occluder.visible = false;
   if (!ch.meshes[kind]) {
-    let { geometry } = buildSurfaceMesh(heightAt, ch.k, FLIGHT.startZ, SURFACE_GRID[kind]);
+    let { geometry } = buildSurfaceMesh(h, ch.k, FLIGHT.startZ, SURFACE_GRID[kind]);
     if (kind === 'facet') geometry = facetGeometry(geometry);
     const mesh = new THREE.Mesh(geometry, kind === 'wire' ? wireMaterial : solidMaterial);
     mesh.frustumCulled = false;
@@ -412,26 +493,28 @@ function applySurface(ch) {
     scene.add(mesh);
     ch.meshes[kind] = mesh;
   }
-  for (const [key, mesh] of Object.entries(ch.meshes)) {
+  for (const key of Object.keys(ch.meshes) as MeshKind[]) {
+    const mesh = ch.meshes[key];
+    if (!mesh) continue;
     mesh.material = key === 'wire' ? wireMaterial : solidMaterial;
     mesh.visible = key === kind;
   }
   ch.points.visible = false;
 }
 
-function setSurface(name) {
-  if (!SURFACE_NAMES.includes(name)) name = 'dots';
-  surface = name;
+function setSurface(name: string | undefined): void {
+  const next: SurfaceName = isSurfaceName(name) ? name : 'dots';
+  surface = next;
   try {
-    localStorage.setItem(SURFACE_KEY, name);
+    localStorage.setItem(SURFACE_KEY, next);
   } catch {
     // private mode or storage disabled: selection just won't persist
   }
-  surfaceUniforms.uMode.value = SURFACE_MODE[name] ?? 0;
-  material.uniforms.uPointMode.value = POINT_MODE[name] ?? 0;
+  surfaceUniforms.uMode.value = SURFACE_MODE[next] ?? 0;
+  material.uniforms.uPointMode.value = POINT_MODE[next] ?? 0;
   for (const ch of chunks.values()) applySurface(ch);
-  for (const btn of document.querySelectorAll('[data-surface]')) {
-    const on = btn.dataset.surface === name;
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-surface]')) {
+    const on = btn.dataset.surface === next;
     btn.classList.toggle('on', on);
     btn.setAttribute('aria-pressed', String(on));
   }
@@ -441,29 +524,31 @@ function setSurface(name) {
 // 'lidar canopy' colour ramp. A point above the bare-earth heightfield is a
 // return off a tree top; ground returns sit at zero.
 const CANOPY_SPAN = WORLD.canopyMax / WORLD.metresPerUnit;
-function addCanopyAttribute(geometry) {
+function addCanopyAttribute(geometry: THREE.BufferGeometry, h: HeightField): void {
   const pos = geometry.getAttribute('position');
   const canopy = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
-    const above = pos.getY(i) - heightAt(pos.getX(i), pos.getZ(i));
+    const above = pos.getY(i) - h(pos.getX(i), pos.getZ(i));
     canopy[i] = Math.min(1, Math.max(0, above / CANOPY_SPAN));
   }
   geometry.setAttribute('aCanopy', new THREE.BufferAttribute(canopy, 1));
 }
 
-function addChunk(k) {
-  const { geometry, count } = buildChunk(heightAt, SEED, k, FLIGHT.startZ);
-  addCanopyAttribute(geometry);
+function addChunk(k: number): void {
+  const h = heightAt;
+  if (!h) return;
+  const { geometry, count } = buildChunk(h, SEED, k, FLIGHT.startZ);
+  addCanopyAttribute(geometry, h);
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
   scene.add(points);
-  const ch = { k, points, geometry, count, meshes: {}, occluder: null };
+  const ch: Chunk = { k, points, geometry, count, meshes: {}, occluder: null };
   chunks.set(k, ch);
   totalPoints += count;
   applySurface(ch);
 }
 
-function removeChunk(k) {
+function removeChunk(k: number): void {
   const ch = chunks.get(k);
   if (!ch) return;
   scene.remove(ch.points);
@@ -472,7 +557,9 @@ function removeChunk(k) {
     scene.remove(ch.occluder);
     ch.occluder.geometry.dispose();
   }
-  for (const mesh of Object.values(ch.meshes)) {
+  for (const key of Object.keys(ch.meshes) as MeshKind[]) {
+    const mesh = ch.meshes[key];
+    if (!mesh) continue;
     scene.remove(mesh);
     mesh.geometry.dispose();
   }
@@ -480,7 +567,7 @@ function removeChunk(k) {
   chunks.delete(k);
 }
 
-function ensureChunks() {
+function ensureChunks(): void {
   if (!renderer) return;
   const travelled = FLIGHT.startZ - state.camZ;
   const k0 = Math.max(0, Math.floor(travelled / WORLD.chunkLen));
@@ -499,7 +586,7 @@ function ensureChunks() {
 }
 
 // ---------------------------------------------------------------- sizing
-function resize() {
+function resize(): void {
   const w = window.innerWidth;
   const h = window.innerHeight;
   if (renderer) {
@@ -519,24 +606,26 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------------------------------------------------------------- camera flight
-function terrainAlong(x, z) {
+function terrainAlong(x: number, z: number): number {
+  const h = heightAt;
+  if (!h) return 0;
   let max = -Infinity;
   let sum = 0;
   for (const d of FLIGHT.lookAhead) {
     // lookAhead steps travel along the flight heading (toward -Z, slightly -X)
-    const h = heightAt(x - d * 0.18, z - d);
-    if (h > max) max = h;
-    sum += h;
+    const y = h(x - d * 0.18, z - d);
+    if (y > max) max = y;
+    sum += y;
   }
   return max * 0.72 + (sum / FLIGHT.lookAhead.length) * 0.28;
 }
 
-function flightPose(t, z) {
+function flightPose(t: number, z: number): { x: number; ground: number } {
   const x = FLIGHT.baseX + Math.sin(t * FLIGHT.xWanderRate) * FLIGHT.xWander;
   return { x, ground: terrainAlong(x, z) };
 }
 
-function applyCamera(dt) {
+function applyCamera(dt: number): void {
   const t = state.t;
 
   // advance down the ridge, slower when the tab is throttled; at the south
@@ -592,7 +681,7 @@ function applyCamera(dt) {
 // ---------------------------------------------------------------- loop
 const clock = new THREE.Clock();
 
-function frame() {
+function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (!reduceMotion) state.t += dt;
   applyCamera(dt);
@@ -602,11 +691,11 @@ function frame() {
 
 // place the camera at a good altitude and generate the first chunks before
 // the loop starts; the lidar field loads first
-async function init() {
+async function init(): Promise<void> {
   try {
     heightAt = await loadTerrain('./data/');
   } catch (err) {
-    window.__errors.push('lidar: ' + err.message);
+    window.__errors.push('lidar: ' + (err instanceof Error ? err.message : String(err)));
     stage.classList.add('no-webgl');
     return;
   }
@@ -618,30 +707,30 @@ async function init() {
   document.body.classList.add('ready');
   requestAnimationFrame(frame);
 }
-init();
+void init();
 
 // ---------------------------------------------------------------- placeholders
-for (const el of document.querySelectorAll('[data-placeholder]')) {
+for (const el of document.querySelectorAll<HTMLElement>('[data-placeholder]')) {
   el.addEventListener('click', (e) => e.preventDefault());
 }
 
 // ---------------------------------------------------------------- surface menu (temporary)
-const surfacesEl = document.querySelector('.surfaces');
-const surfacesToggle = document.querySelector('.surfaces-toggle');
-function setSurfacesOpen(open) {
+const surfacesEl = required<HTMLElement>('.surfaces');
+const surfacesToggle = required<HTMLButtonElement>('.surfaces-toggle');
+function setSurfacesOpen(open: boolean): void {
   surfacesEl.classList.toggle('open', open);
   surfacesToggle.setAttribute('aria-expanded', String(open));
 }
 surfacesToggle.addEventListener('click', () => {
   setSurfacesOpen(!surfacesEl.classList.contains('open'));
 });
-for (const btn of document.querySelectorAll('[data-surface]')) {
+for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-surface]')) {
   btn.addEventListener('click', () => setSurface(btn.dataset.surface));
 }
 // The menu stays open across picks; only the toggle or a click outside closes it.
 document.addEventListener('pointerdown', (e) => {
   if (!surfacesEl.classList.contains('open')) return;
-  if (surfacesEl.contains(e.target)) return;
+  if (surfacesEl.contains(e.target as Node | null)) return;
   setSurfacesOpen(false);
 });
 setSurface(savedSurface());

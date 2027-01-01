@@ -10,16 +10,17 @@ Landing page for Pisgah Foundry, a company that designs AI solutions for compani
 cd ~/Code/pisgah-foundry
 npm install
 npm run dev        # http://127.0.0.1:5186
-npm run build      # emits docs/ (GitHub Pages output)
+npm run typecheck  # tsc --noEmit, strict
+npm run build      # typecheck + emits docs/ (GitHub Pages output)
 ```
 
 Local permanent serve (registered as "Pisgah Foundry" in the Hermes web UI Projects tab): `bash ~/Code/hermes-web-ui/scripts/project-start-scripts/start-pisgah-foundry.sh` on `:5186`, serving the built `docs/`.
 
 ## Stack
 
-- Vite 6 + Three.js r170, plain JavaScript modules, no framework.
+- Vite 6 + Three.js r170, TypeScript (strict) modules, no framework. `npm run build` runs `tsc --noEmit` before bundling.
 - Fonts bundled locally: Instrument Sans (UI). No CDN.
-- Real terrain: heights, canopy depth and local relief are baked from USGS lidar (`tools/lidar-bake.py`) into two PNGs under `public/data/`, streamed as jittered grid point-cloud chunks rendered with a custom-shaded `THREE.Points` material (`src/main.js`).
+- Real terrain: heights, canopy depth and local relief are baked from USGS lidar (`tools/lidar-bake.py`) into two PNGs under `public/data/`, streamed as jittered grid point-cloud chunks rendered with a custom-shaded `THREE.Points` material (`src/main.ts`).
 
 ## Lidar sources
 
@@ -42,8 +43,10 @@ Re-run `python3 tools/lidar-bake.py` (needs numpy, pillow, tifffile, laspy, lazr
 
 ```
 index.html            markup: brand, contact icon buttons, surfaces menu
-src/main.js           renderer, lidar shaders, drone flight, loop fade
-src/terrain.js        baked lidar field loader + point cloud chunk builder
+vite.config.ts        base, dev/preview port 5186, build to docs/
+tsconfig.json         strict TypeScript config (noEmit; Vite does the emit)
+src/main.ts           renderer, lidar shaders, drone flight, loop fade
+src/terrain.ts        baked lidar field loader + point cloud chunk builder, typed interfaces
 src/style.css         layout, veil, grain, typography, responsive rules
 src/assets/fonts/     Instrument Sans + JetBrains Mono woff2
 tools/lidar-bake.py   fetch USGS lidar, bake the height/tone/canopy PNGs

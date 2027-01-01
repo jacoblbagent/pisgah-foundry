@@ -24,7 +24,7 @@ export const WORLD = {
   elevMin: 600, // metres encoded as 0 in the height PNG
   elevMax: 1800, // metres encoded as 65535
   canopyMax: 25.5, // metres encoded as 255 in the canopy PNG
-};
+} as const;
 
 // World z of the field's south edge.
 export const WORLD_END_Z = WORLD.northZ - WORLD.rows * WORLD.cell;
@@ -35,11 +35,25 @@ export const WORLD_END_Z = WORLD.northZ - WORLD.rows * WORLD.cell;
 export const FLIGHT_START_Z = -800;
 export const FLIGHT_END_Z = -2900;
 
-const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+/** World-space height sampler over the baked lidar field. */
+export interface HeightField {
+  /** World y at world (x, z). */
+  (x: number, z: number): number;
+  /** Canopy depth in world units at world (x, z); 0 where there are no returns above ground. */
+  canopyAt(x: number, z: number): number;
+}
+
+export interface Chunk {
+  geometry: THREE.BufferGeometry;
+  count: number;
+  zLow: number;
+  zHigh: number;
+}
+
+const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
 // Decode a baked grayscale/RGB PNG into flat RGBA bytes via a canvas.
-async function readPng(url) {
+async function readPng(url: string): Promise<ImageData> {
   const img = new Image();
   img.src = url;
   await img.decode();
@@ -47,14 +61,14 @@ async function readPng(url) {
   c.width = img.naturalWidth;
   c.height = img.naturalHeight;
   const ctx = c.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('2D canvas context unavailable');
   ctx.drawImage(img, 0, 0);
   return ctx.getImageData(0, 0, c.width, c.height);
 }
 
 // Load the baked lidar field and return the height function the chunk builder
-// samples. `heightAt(x, z)` gives world y; `heightAt.canopyAt(x, z)` gives the
-// canopy depth in world units (0 where there are no returns above the ground).
-export async function loadTerrain(base = './data/') {
+// samples.
+export async function loadTerrain(base = './data/'): Promise<HeightField> {
   const { cols, rows, cell, xMin, northZ, metresPerUnit, elevMin, elevMax, canopyMax } = WORLD;
   const [hpx, cpx] = await Promise.all([
     readPng(`${base}pisgah-lidar.png`),
@@ -74,7 +88,7 @@ export async function loadTerrain(base = './data/') {
   }
 
   // Bilinear sample of a cell grid at world (x, z).
-  function sample(grid, x, z) {
+  function sample(grid: Float32Array, x: number, z: number): number {
     const fx = clamp((x - xMin) / cell, 0, cols - 1.0001);
     const fz = clamp((northZ - z) / cell, 0, rows - 1.0001);
     const ix = Math.floor(fx);
@@ -88,8 +102,7 @@ export async function loadTerrain(base = './data/') {
     return a + (b - a) * tz;
   }
 
-  const heightAt = (x, z) => sample(heights, x, z);
-
+  const heightAt = ((x: number, z: number) => sample(heights, x, z)) as HeightField;
   heightAt.canopyAt = (x, z) => Math.max(0, sample(canopy, x, z));
 
   return heightAt;
@@ -97,7 +110,7 @@ export async function loadTerrain(base = './data/') {
 
 // Chunk k spans z in [startZ - (k+1)*chunkLen, startZ - k*chunkLen).
 // Rows sit on the global z lattice, so adjacent chunks continue each other.
-export function buildChunk(heightAt, seed, k, startZ) {
+export function buildChunk(heightAt: HeightField, seed: number, k: number, startZ: number): Chunk {
   const { xMin, xMax, step, chunkLen, elevMin, elevMax, metresPerUnit } = WORLD;
   const hMin = elevMin / metresPerUnit;
   const hMax = elevMax / metresPerUnit;
@@ -116,7 +129,7 @@ export function buildChunk(heightAt, seed, k, startZ) {
   const span = hMax - hMin;
   let count = 0;
   let rng = (seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0 || 1;
-  const rand = () => {
+  const rand = (): number => {
     rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
     return rng / 4294967296;
   };
@@ -164,7 +177,12 @@ export function buildChunk(heightAt, seed, k, startZ) {
 // surface styles (solid, wireframe, contour). Coarser than the point grid
 // (stepMult point-grid steps per quad edge) so the mesh stays cheap to build
 // and to shade. The wireframe view passes a larger stepMult for a sparser cage.
-export function buildSurfaceMesh(heightAt, k, startZ, stepMult = 2) {
+export function buildSurfaceMesh(
+  heightAt: HeightField,
+  k: number,
+  startZ: number,
+  stepMult = 2,
+): Chunk {
   const { xMin, xMax, step, chunkLen, elevMin, elevMax, metresPerUnit } = WORLD;
   const hMin = elevMin / metresPerUnit;
   const hMax = elevMax / metresPerUnit;
