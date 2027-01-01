@@ -216,28 +216,37 @@ body.ready #scene {
 }
 .surfaces-list {
   display: none;
-  gap: 7px;
-  padding: 4px 2px 2px;
+  gap: 6px;
+  padding: 6px 0 2px;
   justify-items: end;
 }
 .surfaces.open .surfaces-list {
   display: grid;
 }
+/* Each section sits in its own quiet card: hairline border, ink tint, one
+   small radius, label over a left-aligned column of options. */
 .surfaces-group {
   display: grid;
   gap: 1px;
-  justify-items: end;
+  justify-items: stretch;
+  min-width: 128px;
+  padding: 6px 9px 5px;
+  border: 1px solid rgba(237, 241, 228, 0.1);
+  border-radius: 6px;
+  background: rgba(7, 13, 10, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 .surfaces-label {
-  padding: 0 2px 2px;
+  padding: 0 0 3px;
   font-size: 9px;
   letter-spacing: 0.09em;
-  color: rgba(237, 241, 228, 0.26);
+  color: rgba(237, 241, 228, 0.3);
   pointer-events: none;
 }
 .surfaces-list button {
-  padding: 3px 2px;
-  text-align: right;
+  padding: 3px 0;
+  text-align: left;
 }
 .surfaces-list button:hover {
   color: rgba(237, 241, 228, 0.7);
