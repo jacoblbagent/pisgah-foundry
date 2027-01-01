@@ -186,12 +186,12 @@ body.ready #scene {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 6px 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: rgba(11, 19, 16, 0.88);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  padding: 4px 2px 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(11, 19, 16, 0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   white-space: nowrap;
 }
 .popover[hidden] {
@@ -199,9 +199,10 @@ body.ready #scene {
 }
 .popover-value {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 12px;
-  letter-spacing: 0.01em;
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
   color: var(--bone);
+  opacity: 0.72;
 }
 .copy-btn {
   width: 24px;
@@ -213,7 +214,7 @@ body.ready #scene {
   border-radius: 6px;
   background: none;
   color: var(--bone);
-  opacity: 0.66;
+  opacity: 0.45;
   cursor: pointer;
   transition: opacity 0.2s ease;
 }
