@@ -44,22 +44,25 @@ export function makeHeightField(seed = 1735) {
     let fp = 0.00175;
     let fq = 0.0005;
     for (let i = 0; i < 6; i++) {
-      const rot = i * 0.62;
-      const cp = p * Math.cos(rot) - q * Math.sin(rot) * 0.55;
-      const cq = p * Math.sin(rot) * 0.55 + q * Math.cos(rot);
+      const rot = i * 0.38;
+      const cp = p * Math.cos(rot) - q * Math.sin(rot) * 0.5;
+      const cq = p * Math.sin(rot) * 0.5 + q * Math.cos(rot);
       const n = noise(cp * fp + i * 13.7, cq * fq - i * 7.3);
-      let r = 1 - Math.abs(n);
+      // Smooth |n| (eps 0.07) blunts the zero-crossing cusps so crests read as
+      // rounded Appalachian ridges instead of needle cones.
+      let r = 1.07 - Math.sqrt(n * n + 0.0049);
+      r = Math.max(0, r);
       r *= r;
       sum += r * amp;
       norm += amp;
-      amp *= 0.46;
+      amp *= 0.4;
       fp *= 2.05;
       fq *= 2.03;
     }
     let h = sum / norm; // 0..1, crests high
 
     // Deepen the valleys and keep the crests sharp.
-    h = Math.pow(h, 1.55);
+    h = Math.pow(h, 1.42);
 
     // Some massifs stand taller than others.
     const macro = 0.66 + 0.34 * (0.5 + 0.5 * macroNoise(x * 0.00042 + 17.3, z * 0.00031 - 9.1));

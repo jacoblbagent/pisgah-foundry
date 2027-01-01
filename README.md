@@ -19,14 +19,14 @@ Local permanent serve (registered as "Pisgah Foundry" in the Hermes web UI Proje
 
 - Vite 6 + Three.js r170, plain JavaScript modules, no framework.
 - Fonts bundled locally: Instrument Sans (UI). No CDN.
-- Procedural everything: seeded 2D simplex noise (`src/noise.js`), ridged multifractal heightfield with domain warp and per-octave rotation (`src/terrain.js`), ~585k jittered grid points rendered as a custom-shaded `THREE.Points` cloud (`src/main.js`).
+- Procedural everything: seeded 2D simplex noise (`src/noise.js`), ridged multifractal heightfield with domain warp, smoothed crests and per-octave rotation (`src/terrain.js`), streamed as jittered grid point-cloud chunks rendered with a custom-shaded `THREE.Points` material (`src/main.js`).
 
 ## Layout
 
 ```
 index.html            markup: brand, contact icon buttons, hero statement
-src/main.js           renderer, lidar shader, drone flight, loop seam, pointer parallax
-src/terrain.js        height function + point cloud generation
+src/main.js           renderer, lidar shader, drone flight, chunk streaming, pointer parallax
+src/terrain.js        seeded height function + point cloud chunk builder
 src/noise.js          seeded 2D simplex noise
 src/style.css         layout, veil, grain, typography, responsive rules
 src/assets/fonts/     Instrument Sans + JetBrains Mono woff2
@@ -38,7 +38,7 @@ docs/                 built site, served by GitHub Pages and the local start scr
 - The drone cruises toward -Z at 6.2 units/s, altitude-following the heightfield with a raised look-ahead so it clears the next ridge, plus a slow bob and slow yaw/pitch/roll drift.
 - Camera view is tilted: the deck leans to the right (roll +3.5 deg) and the nose is pushed down (pitch -0.29 rad) so the surface rises toward the viewer.
 - A warm lidar sweep band with a bright leading edge runs ahead of the drone; points are colored by elevation (deep pine hollows to pale lichen crests) and point size follows elevation and distance.
-- The strip is 2,520 units long. At the far seam the page fades to ink, snaps back to the trailhead, and fades in (about 8 minutes per pass).
+- Endless procedural terrain: the heightfield is sampled in 420-unit chunks generated ahead of the drone and dropped behind it (5 to 7 chunks resident, ~520-740k points), so the flight never loops or re-sees a ridge. A fresh seed is chosen on every load; `?seed=<n>` pins a reproducible run. The seed drives the whole heightfield, so each visit gets new mountains with the same character.
 - Top-right call and email buttons are placeholders (`href="#"`, click prevented). Replace the hrefs and remove `data-placeholder` when real contacts exist.
 - `prefers-reduced-motion` freezes the flight; pointer parallax still applies.
 - Debug API: `window.__pf.counts()` and `window.__pf.telemetry()` (camera pose; no on-screen readout).

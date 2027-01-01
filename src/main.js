@@ -155,14 +155,19 @@ function removeChunk(k) {
 
 function ensureChunks() {
   if (!renderer) return;
-  const k0 = Math.max(0, Math.floor((FLIGHT.startZ - state.camZ) / WORLD.chunkLen));
+  const travelled = FLIGHT.startZ - state.camZ;
+  const k0 = Math.max(0, Math.floor(travelled / WORLD.chunkLen));
   const lo = Math.max(0, k0 - WORLD.lookBehind);
   const hi = k0 + WORLD.lookAhead;
   for (let k = lo; k <= hi; k++) {
     if (!chunks.has(k)) addChunk(k);
   }
+  // Build the next chunk early, halfway through the current one, so the
+  // generation cost never lands in the same frame as a chunk swap.
+  const frac = (travelled % WORLD.chunkLen) / WORLD.chunkLen;
+  if (frac > 0.5 && !chunks.has(hi + 1)) addChunk(hi + 1);
   for (const k of [...chunks.keys()]) {
-    if (k < lo || k > hi) removeChunk(k);
+    if (k < lo || k > hi + 1) removeChunk(k);
   }
 }
 
