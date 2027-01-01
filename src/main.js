@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import './style.css';
-import { buildChunk, buildSurfaceMesh, loadTerrain, WORLD, WORLD_END_Z } from './terrain.js';
+import { buildChunk, buildSurfaceMesh, loadTerrain, WORLD, WORLD_END_Z, FLIGHT_START_Z, FLIGHT_END_Z } from './terrain.js';
 
 const canvas = document.getElementById('scene');
 const stage = document.getElementById('stage');
@@ -37,7 +37,7 @@ camera.rotation.order = 'YXZ';
 // ---------------------------------------------------------------- flight state
 const FLIGHT = {
   speed: 6.2, // world units per second
-  startZ: 60,
+  startZ: FLIGHT_START_Z,
   baseX: 40,
   xWander: 26,
   xWanderRate: 0.046,
@@ -56,10 +56,12 @@ const state = {
 };
 
 // ---------------------------------------------------------------- point cloud
+// Points read the depth buffer (written by the chunk's occluder mesh below)
+// so near ridges hide the terrain behind them instead of stacking additively.
 const material = new THREE.ShaderMaterial({
   transparent: true,
   depthWrite: false,
-  depthTest: false,
+  depthTest: true,
   blending: THREE.NormalBlending,
   uniforms: {
     uTime: { value: 0 },
@@ -91,6 +93,7 @@ const material = new THREE.ShaderMaterial({
 
     attribute float aSize;
     attribute float aElev;
+    attribute float aTone;
     attribute float aRand;
     attribute float aCanopy;
 
@@ -127,8 +130,8 @@ const material = new THREE.ShaderMaterial({
       if (uPointMode > 1.5) size *= 0.72;
       gl_PointSize = clamp(size, 1.35 * uPixelRatio, 9.0 * uPixelRatio);
 
-      // Colour ramp depends on the lidar style: elevation (deep pine in the
-      // hollows, lichen on the crests), canopy depth (dark ground to pale
+      // Colour ramp depends on the lidar style: local relief (deep pine in
+      // the hollows, lichen on the crests), canopy depth (dark ground to pale
       // treetops), or a flat bone tone for raw echoes.
       vec3 c;
       if (uPointMode > 1.5) {
@@ -138,9 +141,9 @@ const material = new THREE.ShaderMaterial({
         c = mix(c, uColHigh, smoothstep(0.25, 0.65, aCanopy));
         c = mix(c, uColPeak, smoothstep(0.60, 0.95, aCanopy));
       } else {
-        c = mix(uColLow, uColMid, smoothstep(0.02, 0.34, aElev));
-        c = mix(c, uColHigh, smoothstep(0.32, 0.70, aElev));
-        c = mix(c, uColPeak, smoothstep(0.68, 0.95, aElev));
+        c = mix(uColLow, uColMid, smoothstep(0.02, 0.34, aTone));
+        c = mix(c, uColHigh, smoothstep(0.32, 0.70, aTone));
+        c = mix(c, uColPeak, smoothstep(0.68, 0.95, aTone));
       }
 
       // Sweep: a soft band with a bright leading edge running ahead of the drone.
@@ -157,7 +160,7 @@ const material = new THREE.ShaderMaterial({
 
       float farFade = 1.0 - smoothstep(1100.0, 2500.0, dist);
       float nearFade = smoothstep(8.0, 42.0, dist);
-      vAlpha = farFade * nearFade * tw * (0.72 + 0.28 * aElev);
+      vAlpha = farFade * nearFade * tw * (0.72 + 0.28 * aTone);
       vColor = c * (1.0 + scan * 0.7);
       // Thinned points carry the weight of the ones they stand in for.
       float comp = clamp(1.0 / max(keep, 0.125), 1.0, 8.0);
@@ -203,6 +206,7 @@ const surfaceVertexShader = /* glsl */ `
   uniform vec3 uColScan;
 
   attribute float aElev;
+  attribute float aTone;
 
   varying vec3 vColor;
   varying float vAlpha;
@@ -215,10 +219,11 @@ const surfaceVertexShader = /* glsl */ `
     vec4 mv = viewMatrix * world;
     float dist = -mv.z;
 
-    // Same elevation ramp as the lidar dots.
-    vec3 c = mix(uColLow, uColMid, smoothstep(0.02, 0.34, aElev));
-    c = mix(c, uColHigh, smoothstep(0.32, 0.70, aElev));
-    c = mix(c, uColPeak, smoothstep(0.68, 0.95, aElev));
+    // Same local-relief ramp as the lidar dots; elevation itself drives the
+    // contour lines and elevation bands below.
+    vec3 c = mix(uColLow, uColMid, smoothstep(0.02, 0.34, aTone));
+    c = mix(c, uColHigh, smoothstep(0.32, 0.70, aTone));
+    c = mix(c, uColPeak, smoothstep(0.68, 0.95, aTone));
 
     // Same sweep band ahead of the drone.
     float dz = world.z - uScanZ;
@@ -299,6 +304,18 @@ const solidMaterial = new THREE.ShaderMaterial({
   fragmentShader: surfaceFragmentShader,
 });
 
+// Depth-only fill of the same heightfield, drawn under the lidar dots so the
+// point cloud reads as solid mountains: the mesh writes depth and no colour,
+// and the points discard wherever a nearer ridge has already been filled.
+// Shifted a touch below the ground so ground returns sitting on the surface
+// still pass the depth test.
+const occluderMaterial = new THREE.MeshBasicMaterial({
+  colorWrite: false,
+  depthWrite: true,
+  depthTest: true,
+  side: THREE.FrontSide,
+});
+
 const wireMaterial = new THREE.ShaderMaterial({
   transparent: true,
   depthWrite: false,
@@ -368,10 +385,21 @@ function applySurface(ch) {
   if (!ch.meshes) ch.meshes = {};
   const kind = SURFACE_KIND[surface];
   if (kind === 'dots') {
+    if (!ch.occluder) {
+      const { geometry } = buildSurfaceMesh(heightAt, ch.k, FLIGHT.startZ, SURFACE_GRID.fine);
+      const mesh = new THREE.Mesh(geometry, occluderMaterial);
+      mesh.frustumCulled = false;
+      mesh.position.y = -0.6;
+      mesh.renderOrder = -1;
+      scene.add(mesh);
+      ch.occluder = mesh;
+    }
+    ch.occluder.visible = true;
     ch.points.visible = true;
     for (const mesh of Object.values(ch.meshes)) mesh.visible = false;
     return;
   }
+  if (ch.occluder) ch.occluder.visible = false;
   if (!ch.meshes[kind]) {
     let { geometry } = buildSurfaceMesh(heightAt, ch.k, FLIGHT.startZ, SURFACE_GRID[kind]);
     if (kind === 'facet') geometry = facetGeometry(geometry);
@@ -426,7 +454,7 @@ function addChunk(k) {
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
   scene.add(points);
-  const ch = { k, points, geometry, count, meshes: {} };
+  const ch = { k, points, geometry, count, meshes: {}, occluder: null };
   chunks.set(k, ch);
   totalPoints += count;
   applySurface(ch);
@@ -437,6 +465,10 @@ function removeChunk(k) {
   if (!ch) return;
   scene.remove(ch.points);
   ch.geometry.dispose();
+  if (ch.occluder) {
+    scene.remove(ch.occluder);
+    ch.occluder.geometry.dispose();
+  }
   for (const mesh of Object.values(ch.meshes)) {
     scene.remove(mesh);
     mesh.geometry.dispose();
@@ -517,7 +549,7 @@ function applyCamera(dt) {
     }
   } else {
     state.camZ -= FLIGHT.speed * dt;
-    if (state.camZ <= WORLD_END_Z + 80) {
+    if (state.camZ <= FLIGHT_END_Z + 60) {
       state.wrapping = true;
       state.wrapT = 0;
       stage.classList.add('loop-fade');

@@ -1,125 +1,106 @@
-// Endless procedural Appalachian ridge-and-valley heightfield, streamed into
-// lidar point-cloud chunks ahead of the drone. A fresh seed per visit means the
-// mountains are new on every load and never repeat along the flight.
+// Real lidar terrain: Mount Pisgah on the Haywood/Buncombe county line, NC.
+// Heights come from the USGS 3DEP bare-earth DEM of the 2017 NC Phase 5 lidar
+// survey (OpenTopography NC_Phase5_Buncombe_2017); canopy depth comes from the
+// 2005 NC Floodplain Mapping Program Phase 3 point cloud (OpenTopography NOAA
+// 5011). Both are baked by tools/lidar-bake.py into
+// public/data/pisgah-lidar.png and pisgah-canopy.png. The strip is 8.35 km wide
+// and 20.9 km long, sampled at 10.43 m/px.
 
 import * as THREE from 'three';
-import { makeNoise2D } from './noise.js';
 
 export const WORLD = {
   xMin: -800,
   xMax: 800,
-  step: 2.5,
-  hMin: -36,
-  hMax: 212,
+  step: 2.5, // point-grid spacing, world units (13 m)
   chunkLen: 420, // z-length of one point-cloud chunk (multiple of step)
   lookBehind: 1, // chunks kept behind the drone
   lookAhead: 4, // chunks kept ahead of the drone
+  // Baked lidar field: 800 x 2000 cells, 2 world units per cell.
+  cell: 2,
+  cols: 800,
+  rows: 2000,
+  northZ: 60, // world z of the field's north edge (row 0)
+  metresPerUnit: 5.2158, // 1 world unit = one native 5.22 m DEM pixel
+  elevMin: 600, // metres encoded as 0 in the height PNG
+  elevMax: 1800, // metres encoded as 65535
+  canopyMax: 25.5, // metres encoded as 255 in the canopy PNG
 };
 
-const RIDGE_ANGLE = 0.95; // radians; ridges cross the flight view obliquely, receding in layers
-const COS_A = Math.cos(RIDGE_ANGLE);
-const SIN_A = Math.sin(RIDGE_ANGLE);
+// World z of the field's south edge.
+export const WORLD_END_Z = WORLD.northZ - WORLD.rows * WORLD.cell;
 
-// One fold of the ridge-and-valley province: parallel ridges are long crests
-// separated by V-shaped hollows. `t` runs 0 at the valley floor to 1 at the
-// crest line; the exponent keeps the hollows linear (V) and gives the crest a
-// narrow rounded top rather than a broad dome.
-function ridgeFold(t) {
-  const u = 1 - t;
-  return 1 - Math.pow(u, 1.15);
+// The drone flies this stretch of the strip: the Mount Pisgah massif, where
+// the ridge climbs from 900 m to the 1742 m summit and drops back to the
+// Davidson River. The low country at either end of the strip is left out.
+export const FLIGHT_START_Z = -800;
+export const FLIGHT_END_Z = -2900;
+
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+// Decode a baked grayscale/RGB PNG into flat RGBA bytes via a canvas.
+async function readPng(url) {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  return ctx.getImageData(0, 0, c.width, c.height);
 }
 
-// Triangle wave over a phase: 1 on integer crest lines, 0 in the hollows
-// between them.
-function foldPhase(phase) {
-  const f = phase - Math.floor(phase);
-  return 1 - Math.abs(2 * f - 1);
-}
+// Load the baked lidar field and return the height function the chunk builder
+// samples. `heightAt(x, z)` gives world y; `heightAt.canopyAt(x, z)` gives the
+// canopy depth in world units (0 where there are no returns above the ground).
+export async function loadTerrain(base = './data/') {
+  const { cols, rows, cell, xMin, northZ, metresPerUnit, elevMin, elevMax, canopyMax } = WORLD;
+  const [hpx, cpx] = await Promise.all([
+    readPng(`${base}pisgah-lidar.png`),
+    readPng(`${base}pisgah-canopy.png`),
+  ]);
+  if (hpx.width !== cols || hpx.height !== rows) {
+    throw new Error(`lidar height PNG is ${hpx.width}x${hpx.height}, expected ${cols}x${rows}`);
+  }
+  const n = cols * rows;
+  const heights = new Float32Array(n);
+  const canopy = new Float32Array(n);
+  const h = hpx.data;
+  for (let i = 0; i < n; i++) {
+    const v = (h[i * 4] << 8) | h[i * 4 + 1];
+    heights[i] = (elevMin + (v / 65535) * (elevMax - elevMin)) / metresPerUnit;
+    canopy[i] = (cpx.data[i * 4] / 255) * (canopyMax / metresPerUnit);
+  }
 
-// Build the height function for one seed. Every chunk samples the same
-// function, so heights are continuous across chunk seams.
-export function makeHeightField(seed = 1735) {
-  const noise = makeNoise2D(seed);
-  const warpNoise = makeNoise2D((seed ^ 0x9e3779b1) >>> 0);
-  const macroNoise = makeNoise2D((seed ^ 0x51ed270b) >>> 0);
-  const detailNoise = makeNoise2D((seed ^ 0x27d4eb2f) >>> 0);
+  // Bilinear sample of a cell grid at world (x, z).
+  function sample(grid, x, z) {
+    const fx = clamp((x - xMin) / cell, 0, cols - 1.0001);
+    const fz = clamp((northZ - z) / cell, 0, rows - 1.0001);
+    const ix = Math.floor(fx);
+    const iz = Math.floor(fz);
+    const tx = fx - ix;
+    const tz = fz - iz;
+    const i = iz * cols + ix;
+    const j = i + cols;
+    const a = grid[i] + (grid[i + 1] - grid[i]) * tx;
+    const b = grid[j] + (grid[j + 1] - grid[j]) * tx;
+    return a + (b - a) * tz;
+  }
 
-  // Primary folds run along the main (RIDGE_ANGLE) axis, about 470 units
-  // apart: wide enough that the slopes read as long mountain sides rather
-  // than steep cones.
-  const PRIMARY_SPACING = 410;
-  // A second set of spurs branches off at a shallower angle, wider and lower.
-  const SPUR_ANGLE = RIDGE_ANGLE + 0.78;
-  const SPUR_COS = Math.cos(SPUR_ANGLE);
-  const SPUR_SIN = Math.sin(SPUR_ANGLE);
-  const SPUR_SPACING = 880;
+  const heightAt = (x, z) => sample(heights, x, z);
 
-  return function heightAt(x, z) {
-    // Rotated coordinates: p runs across the ridges, q runs along them.
-    let p = x * COS_A - z * SIN_A;
-    const q = x * SIN_A + z * COS_A;
+  heightAt.canopyAt = (x, z) => Math.max(0, sample(canopy, x, z));
 
-    // The fold axis meanders slowly along its length, so crests sweep as long
-    // curves instead of ruling straight lines.
-    p += warpNoise(q * 0.0009 + 3.7, p * 0.00028 - 1.9) * 70;
-    p += warpNoise(q * 0.00042 - 5.1, p * 0.00018 + 2.4) * 130;
-
-    // Ridge spacing breathes a little along the chain.
-    const spacing = PRIMARY_SPACING * (1 + 0.13 * macroNoise(q * 0.0010 + 9.3, p * 0.0005 + 1.1));
-    const primary = ridgeFold(foldPhase(p / spacing));
-
-    // Spurs: the same fold shape on a wider, shallow-angle lattice.
-    let p2 = x * SPUR_COS - z * SPUR_SIN;
-    const q2 = x * SPUR_SIN + z * SPUR_COS;
-    p2 += warpNoise(q2 * 0.0008 - 2.2, p2 * 0.00035 + 6.6) * 120;
-    const spur = ridgeFold(foldPhase(p2 / SPUR_SPACING));
-
-    // Rounded ridged noise for the irregular side spurs and interlocking
-    // hollows that keep the fold lattice from reading as a plowed field.
-    let ridges = 0;
-    let amp = 1;
-    let norm = 0;
-    let fp = 0.0016;
-    let fq = 0.00075;
-    for (let i = 0; i < 4; i++) {
-      const rot = i * 0.42;
-      const cp = p * Math.cos(rot) - q * Math.sin(rot) * 0.7;
-      const cq = p * Math.sin(rot) * 0.7 + q * Math.cos(rot);
-      const n = noise(cp * fp + i * 13.7, cq * fq - i * 7.3);
-      // Smooth |n| blunts the zero-crossing cusps into rounded crests.
-      let r = 1.06 - Math.sqrt(n * n + 0.012);
-      r = Math.max(0, r);
-      r *= r;
-      ridges += r * amp;
-      norm += amp;
-      amp *= 0.46;
-      fp *= 2.05;
-      fq *= 1.98;
-    }
-    ridges /= norm;
-
-    // Hollows stay low and crests stack where the sets cross.
-    let h = primary * 0.68 + spur * 0.10 + ridges * 0.22;
-    h = Math.pow(h, 1.28); // deepen the hollows, keep the crests defined
-
-    // Broad saddles: crests dip and rise gently along their own length.
-    const saddle = 0.78 + 0.22 * (0.5 + 0.5 * macroNoise(q * 0.0011 + 11.0, p * 0.0007 - 4.0));
-    h *= saddle;
-
-    // Some massifs stand taller than others.
-    const macro = 0.66 + 0.34 * (0.5 + 0.5 * macroNoise(x * 0.00042 + 17.3, z * 0.00031 - 9.1));
-
-    // Soft mid-scale roughness so slopes are not glass-smooth; no fine teeth.
-    const detail = noise(x * 0.0052 + 3.1, z * 0.0052 - 7.7) * 10 + detailNoise(x * 0.013, z * 0.013) * 3;
-
-    return h * 300 * macro - 28 + detail;
-  };
+  return heightAt;
 }
 
 // Chunk k spans z in [startZ - (k+1)*chunkLen, startZ - k*chunkLen).
 // Rows sit on the global z lattice, so adjacent chunks continue each other.
 export function buildChunk(heightAt, seed, k, startZ) {
-  const { xMin, xMax, step, hMin, hMax, chunkLen } = WORLD;
+  const { xMin, xMax, step, chunkLen, elevMin, elevMax, metresPerUnit } = WORLD;
+  const hMin = elevMin / metresPerUnit;
+  const hMax = elevMax / metresPerUnit;
   const zHigh = startZ - k * chunkLen;
   const zLow = zHigh - chunkLen;
 
@@ -148,14 +129,16 @@ export function buildChunk(heightAt, seed, k, startZ) {
       const x = xMin + ix * step + jx;
       const z = zLow + iz * step + jz;
       const h = heightAt(x, z);
-      const elev = Math.min(1, Math.max(0, (h - hMin) / span));
-
-      // Slightly thin the valley floors so the ridges carry the picture.
-      const keep = elev < 0.1 ? 0.8 : 1;
-      if (rand() > keep) continue;
+      // Forest returns: part of the cloud sits in the canopy, not on the
+      // ground. The canopy depth comes from the 2005 point cloud's first
+      // returns; a fraction of the points ride a tree top above the ground.
+      const canopy = heightAt.canopyAt(x, z);
+      const tree = canopy > 0.15 && rand() < 0.42 ? Math.pow(rand(), 0.6) * canopy : 0;
+      const y = h + tree;
+      const elev = Math.min(1, Math.max(0, (y - hMin) / span));
 
       positions[count * 3] = x;
-      positions[count * 3 + 1] = h;
+      positions[count * 3 + 1] = y;
       positions[count * 3 + 2] = z;
       sizes[count] = 1.0 + elev * 0.95 + rand() * 0.4;
       elevs[count] = elev;
@@ -182,7 +165,9 @@ export function buildChunk(heightAt, seed, k, startZ) {
 // (stepMult point-grid steps per quad edge) so the mesh stays cheap to build
 // and to shade. The wireframe view passes a larger stepMult for a sparser cage.
 export function buildSurfaceMesh(heightAt, k, startZ, stepMult = 2) {
-  const { xMin, xMax, step, hMin, hMax, chunkLen } = WORLD;
+  const { xMin, xMax, step, chunkLen, elevMin, elevMax, metresPerUnit } = WORLD;
+  const hMin = elevMin / metresPerUnit;
+  const hMax = elevMax / metresPerUnit;
   const mStep = step * stepMult;
   const zHigh = startZ - k * chunkLen;
   const zLow = zHigh - chunkLen;
