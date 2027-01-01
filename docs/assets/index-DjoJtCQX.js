@@ -3912,7 +3912,7 @@ void main() {
       float farFade = 1.0 - smoothstep(1100.0, 2500.0, dist);
       float nearFade = smoothstep(8.0, 42.0, dist);
       vAlpha = farFade * nearFade * tw * (0.72 + 0.28 * aTone);
-      vColor = c * (1.0 + scan * 0.7);
+      vColor = c * (1.0 + scan * 0.7) * 0.75;
       // Thinned points carry the weight of the ones they stand in for.
       float comp = clamp(1.0 / max(keep, 0.125), 1.0, 8.0);
       vAlpha = clamp((vAlpha + scan * 0.22) * comp, 0.0, 1.0);
