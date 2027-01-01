@@ -50,9 +50,9 @@ def main():
     a = 0.30 * smoothstep(0.20, 0.30, v) * (1.0 - smoothstep(0.58, 0.70, v))
     layers.append(layer(a, (7, 13, 10)))
 
-    # warm glow: radial-gradient(70% 55% at 76% 6%, rgba(242,228,184,.07), transparent 62%)
+    # warm glow: radial-gradient(100% 75% at 76% 6%, rgba(242,228,184,.07), transparent 62%)
     # Baked as its own layer (glow.png) so the camera panel can toggle it.
-    t = np.hypot((u - 0.76) / 0.70, (v - 0.06) / 0.55)
+    t = np.hypot((u - 0.76) / 1.00, (v - 0.06) / 0.75)
     glow = layer(0.07 * (1.0 - smoothstep(0.0, 0.62, t)), (242, 228, 184))
 
     def bake(parts, name, seed):
