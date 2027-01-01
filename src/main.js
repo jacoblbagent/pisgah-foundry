@@ -67,11 +67,13 @@ const material = new THREE.ShaderMaterial({
     uViewport: { value: new THREE.Vector2(1, 1) },
     uStep: { value: WORLD.step },
     uScanZ: { value: state.camZ - 235 },
+    uPointMode: { value: 0 }, // 0 elevation dots, 1 canopy depth, 2 raw echo
     uColLow: { value: new THREE.Color('#2d6b57') },
     uColMid: { value: new THREE.Color('#558a68') },
     uColHigh: { value: new THREE.Color('#9cb987') },
     uColPeak: { value: new THREE.Color('#e2e8c9') },
     uColScan: { value: new THREE.Color('#f6e8ba') },
+    uColEcho: { value: new THREE.Color('#d9dfcb') },
   },
   vertexShader: /* glsl */ `
     uniform float uTime;
@@ -79,15 +81,18 @@ const material = new THREE.ShaderMaterial({
     uniform vec2 uViewport;
     uniform float uStep;
     uniform float uScanZ;
+    uniform float uPointMode;
     uniform vec3 uColLow;
     uniform vec3 uColMid;
     uniform vec3 uColHigh;
     uniform vec3 uColPeak;
     uniform vec3 uColScan;
+    uniform vec3 uColEcho;
 
     attribute float aSize;
     attribute float aElev;
     attribute float aRand;
+    attribute float aCanopy;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -117,19 +122,34 @@ const material = new THREE.ShaderMaterial({
       }
 
       // LiDAR returns are small: a couple of pixels far out, soft discs up close.
+      // Raw echo mode shrinks them to pinpoint returns.
       float size = aSize * uPixelRatio * (330.0 / max(dist, 34.0));
+      if (uPointMode > 1.5) size *= 0.72;
       gl_PointSize = clamp(size, 1.35 * uPixelRatio, 9.0 * uPixelRatio);
 
-      // Elevation ramp: deep pine in the hollows, lichen on the crests.
-      vec3 c = mix(uColLow, uColMid, smoothstep(0.02, 0.34, aElev));
-      c = mix(c, uColHigh, smoothstep(0.32, 0.70, aElev));
-      c = mix(c, uColPeak, smoothstep(0.68, 0.95, aElev));
+      // Colour ramp depends on the lidar style: elevation (deep pine in the
+      // hollows, lichen on the crests), canopy depth (dark ground to pale
+      // treetops), or a flat bone tone for raw echoes.
+      vec3 c;
+      if (uPointMode > 1.5) {
+        c = uColEcho;
+      } else if (uPointMode > 0.5) {
+        c = mix(uColLow, uColMid, smoothstep(0.02, 0.30, aCanopy));
+        c = mix(c, uColHigh, smoothstep(0.25, 0.65, aCanopy));
+        c = mix(c, uColPeak, smoothstep(0.60, 0.95, aCanopy));
+      } else {
+        c = mix(uColLow, uColMid, smoothstep(0.02, 0.34, aElev));
+        c = mix(c, uColHigh, smoothstep(0.32, 0.70, aElev));
+        c = mix(c, uColPeak, smoothstep(0.68, 0.95, aElev));
+      }
 
       // Sweep: a soft band with a bright leading edge running ahead of the drone.
+      // Raw echoes stay unlit by the sweep.
       float dz = world.z - uScanZ;
       float band = exp(-(dz * dz) / 62000.0);
       float front = exp(-(dz * dz) / 1200.0);
       float scan = clamp(band * 0.55 + front * 0.9, 0.0, 1.0);
+      if (uPointMode > 1.5) scan = 0.0;
       c = mix(c, uColScan, scan * 0.85);
 
       // Calm shimmer, never a flicker.
@@ -165,7 +185,7 @@ const material = new THREE.ShaderMaterial({
 // the same heightfield. Remove this block, the menu markup and .surfaces CSS
 // to drop the picker.
 const surfaceUniforms = {
-  uMode: { value: 0 }, // 0 solid fill, 1 contour lines
+  uMode: { value: 0 }, // 0 solid fill, 1 contour, 2 elevation bands, 3 slope shading
   uScanZ: { value: state.camZ - 235 },
   uColLow: { value: new THREE.Color('#2d6b57') },
   uColMid: { value: new THREE.Color('#558a68') },
@@ -187,6 +207,8 @@ const surfaceVertexShader = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
   varying float vElev;
+  varying float vLit;
+  varying float vSlope;
 
   void main() {
     vec4 world = modelMatrix * vec4(position, 1.0);
@@ -209,8 +231,13 @@ const surfaceVertexShader = /* glsl */ `
     vec3 n = normalize(mat3(modelMatrix) * normal);
     float lit = 0.38 + 0.62 * clamp(dot(n, normalize(vec3(-0.45, 0.82, 0.36))), 0.0, 1.0);
 
-    vColor = c * lit * (1.0 + scan * 0.7) * 0.82;
+    // Lighting and sweep as one scalar so the topology modes can rebuild the
+    // base colour (bands, slope) without losing the scan highlight.
+    vLit = lit * (1.0 + scan * 0.7) * 0.82;
+    vColor = c * vLit;
     vElev = aElev;
+    // Steepness from the shading normal: 0 on flat ground, rising with slope.
+    vSlope = 1.0 - clamp(n.y, 0.0, 1.0);
     vAlpha = (1.0 - smoothstep(1100.0, 2500.0, dist)) * smoothstep(8.0, 42.0, dist);
     gl_Position = projectionMatrix * mv;
   }
@@ -218,13 +245,40 @@ const surfaceVertexShader = /* glsl */ `
 
 const surfaceFragmentShader = /* glsl */ `
   uniform float uMode;
+  uniform vec3 uColLow;
+  uniform vec3 uColMid;
+  uniform vec3 uColHigh;
+  uniform vec3 uColPeak;
 
   varying vec3 vColor;
   varying float vAlpha;
   varying float vElev;
+  varying float vLit;
+  varying float vSlope;
 
   void main() {
-    if (uMode > 0.5) {
+    if (uMode > 2.5) {
+      // Slope shading: dark flats, pale steep faces. Terrain gradients are
+      // gentle (steepness tops out near 0.27), so the ramp is tuned to that.
+      vec3 c = mix(vec3(0.09, 0.14, 0.11), vec3(0.86, 0.90, 0.78), smoothstep(0.012, 0.20, vSlope));
+      gl_FragColor = vec4(c * vLit, vAlpha);
+    } else if (uMode > 1.5) {
+      // Elevation bands: the lidar ramp posterised into 26 stepped tone bands,
+      // alternating tone slightly per band, with a hairline at each step.
+      float e = vElev * 26.0;
+      float bi = floor(e);
+      float q = (bi + 0.5) / 26.0;
+      vec3 c = mix(uColLow, uColMid, smoothstep(0.02, 0.34, q));
+      c = mix(c, uColHigh, smoothstep(0.32, 0.70, q));
+      c = mix(c, uColPeak, smoothstep(0.68, 0.95, q));
+      c *= 0.80 + 0.20 * mod(bi, 2.0);
+      float g = min(fract(e), 1.0 - fract(e));
+      float w = fwidth(e);
+      float line = 1.0 - smoothstep(w * 0.6, w * 2.2, g);
+      // Solid fill with only a faint seam at each step (no bright hairlines,
+      // so bands read as stepped tones rather than contours).
+      gl_FragColor = vec4(c * vLit * (0.86 + 0.14 * line), vAlpha);
+    } else if (uMode > 0.5) {
       // Contour lines at fixed elevation steps, faint fill between.
       float e = vElev * 26.0;
       float g = min(fract(e), 1.0 - fract(e));
@@ -259,7 +313,26 @@ let surface = 'dots';
 
 // Chosen surface survives reloads (localStorage); anything unknown falls back to dots.
 const SURFACE_KEY = 'pf-surface';
-const SURFACE_NAMES = ['dots', 'solid', 'wire', 'contour'];
+const SURFACE_NAMES = ['solid', 'wire', 'facet', 'dots', 'canopy', 'echo', 'contour', 'bands', 'slope'];
+
+// How each surface draws. `kind` selects what geometry is shown: 'dots' is the
+// lidar point cloud, 'fine' the filled mesh, 'wire' the sparse cage, 'facet'
+// the flat-shaded triangle mesh. `mode` is the mesh shader mode, `pointMode`
+// the point shader mode.
+const SURFACE_KIND = {
+  solid: 'fine',
+  wire: 'wire',
+  facet: 'facet',
+  dots: 'dots',
+  canopy: 'dots',
+  echo: 'dots',
+  contour: 'fine',
+  bands: 'fine',
+  slope: 'fine',
+};
+const SURFACE_MODE = { solid: 0, wire: 0, facet: 0, contour: 1, bands: 2, slope: 3 };
+const POINT_MODE = { dots: 0, canopy: 1, echo: 2 };
+
 function savedSurface() {
   try {
     const s = localStorage.getItem(SURFACE_KEY);
@@ -269,28 +342,39 @@ function savedSurface() {
   }
 }
 
-// Point-grid steps per quad edge for each mesh surface: the solid/contour fill
-// uses the finer grid, the wireframe view a sparser one (half the rows/columns)
-// so its cage reads as structure instead of a solid hatch.
-const SURFACE_GRID = { fine: 2, wire: 4 };
+// Point-grid steps per quad edge for each mesh kind: the solid/contour/bands
+// fill uses the finer grid, the wireframe view a sparser one (half the rows
+// and columns) so its cage reads as structure instead of a solid hatch, and
+// facets one step coarser still to keep the triangle count down.
+const SURFACE_GRID = { fine: 2, wire: 4, facet: 3 };
 
 // Streamed chunks: each entry is one THREE.Points spanning chunkLen in z,
-// plus lazily built THREE.Mesh objects (one per grid resolution) used by the
+// plus lazily built THREE.Mesh objects (one per mesh kind) used by the
 // non-dot surface styles.
 // Chunk k covers z in [startZ - (k+1)*chunkLen, startZ - k*chunkLen).
 const chunks = new Map();
 let totalPoints = 0;
 
+// Flat-shaded copy of a surface mesh: drop the index and give every triangle
+// its own face normal so the shader lights each facet as a plane.
+function facetGeometry(geometry) {
+  const flat = geometry.toNonIndexed();
+  flat.computeVertexNormals();
+  geometry.dispose();
+  return flat;
+}
+
 function applySurface(ch) {
   if (!ch.meshes) ch.meshes = {};
-  if (surface === 'dots') {
+  const kind = SURFACE_KIND[surface];
+  if (kind === 'dots') {
     ch.points.visible = true;
     for (const mesh of Object.values(ch.meshes)) mesh.visible = false;
     return;
   }
-  const kind = surface === 'wire' ? 'wire' : 'fine';
   if (!ch.meshes[kind]) {
-    const { geometry } = buildSurfaceMesh(heightAt, ch.k, FLIGHT.startZ, SURFACE_GRID[kind]);
+    let { geometry } = buildSurfaceMesh(heightAt, ch.k, FLIGHT.startZ, SURFACE_GRID[kind]);
+    if (kind === 'facet') geometry = facetGeometry(geometry);
     const mesh = new THREE.Mesh(geometry, kind === 'wire' ? wireMaterial : solidMaterial);
     mesh.frustumCulled = false;
     mesh.visible = false;
@@ -312,7 +396,8 @@ function setSurface(name) {
   } catch {
     // private mode or storage disabled: selection just won't persist
   }
-  surfaceUniforms.uMode.value = name === 'contour' ? 1 : 0;
+  surfaceUniforms.uMode.value = SURFACE_MODE[name] ?? 0;
+  material.uniforms.uPointMode.value = POINT_MODE[name] ?? 0;
   for (const ch of chunks.values()) applySurface(ch);
   for (const btn of document.querySelectorAll('[data-surface]')) {
     const on = btn.dataset.surface === name;
@@ -321,8 +406,23 @@ function setSurface(name) {
   }
 }
 
+// Per-point canopy depth as a 0..1 fraction of the tallest tree, for the
+// 'lidar canopy' colour ramp. A point above the bare-earth heightfield is a
+// return off a tree top; ground returns sit at zero.
+const CANOPY_SPAN = WORLD.canopyMax / WORLD.metresPerUnit;
+function addCanopyAttribute(geometry) {
+  const pos = geometry.getAttribute('position');
+  const canopy = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const above = pos.getY(i) - heightAt(pos.getX(i), pos.getZ(i));
+    canopy[i] = Math.min(1, Math.max(0, above / CANOPY_SPAN));
+  }
+  geometry.setAttribute('aCanopy', new THREE.BufferAttribute(canopy, 1));
+}
+
 function addChunk(k) {
   const { geometry, count } = buildChunk(heightAt, SEED, k, FLIGHT.startZ);
+  addCanopyAttribute(geometry);
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
   scene.add(points);
@@ -501,16 +601,13 @@ surfacesToggle.addEventListener('click', () => {
   setSurfacesOpen(!surfacesEl.classList.contains('open'));
 });
 for (const btn of document.querySelectorAll('[data-surface]')) {
-  btn.addEventListener('click', () => {
-    setSurface(btn.dataset.surface);
-    setSurfacesOpen(false);
-  });
+  btn.addEventListener('click', () => setSurface(btn.dataset.surface));
 }
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && surfacesEl.classList.contains('open')) {
-    setSurfacesOpen(false);
-    surfacesToggle.focus();
-  }
+// The menu stays open across picks; only the toggle or a click outside closes it.
+document.addEventListener('pointerdown', (e) => {
+  if (!surfacesEl.classList.contains('open')) return;
+  if (surfacesEl.contains(e.target)) return;
+  setSurfacesOpen(false);
 });
 setSurface(savedSurface());
 

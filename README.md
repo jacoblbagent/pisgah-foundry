@@ -39,6 +39,7 @@ docs/                 built site, served by GitHub Pages and the local start scr
 - Camera view is tilted: the deck leans to the right (roll +3.5 deg) and the nose is pushed down (pitch -0.29 rad) so the surface rises toward the viewer.
 - A warm lidar sweep band with a bright leading edge runs ahead of the drone; points are colored by elevation (deep pine hollows to pale lichen crests) and point size follows elevation and distance.
 - Endless procedural terrain: the heightfield is sampled in 420-unit chunks generated ahead of the drone and dropped behind it (5 to 7 chunks resident, ~520-740k points), so the flight never loops or re-sees a ridge. A fresh seed is chosen on every load; `?seed=<n>` pins a reproducible run. The seed drives the whole heightfield, so each visit gets new mountains with the same character.
+- The bottom-right surfaces menu groups the views into mesh (solid terrain, wireframe, faceted), lidar (lidar dots, lidar canopy, lidar echo) and topology (contour lines, elevation bands, slope shading); the pick persists in `localStorage`.
 - Top-right call and email buttons are placeholders (`href="#"`, click prevented). Replace the hrefs and remove `data-placeholder` when real contacts exist.
 - `prefers-reduced-motion` freezes the flight; the mouse does not affect the camera.
 - Debug API: `window.__pf.counts()` and `window.__pf.telemetry()` (camera pose; no on-screen readout).
