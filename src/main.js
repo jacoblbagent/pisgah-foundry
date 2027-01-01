@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import './style.css';
-import { buildChunk, makeHeightField, WORLD } from './terrain.js';
+import { buildChunk, buildSurfaceMesh, makeHeightField, WORLD } from './terrain.js';
 
 const canvas = document.getElementById('scene');
 const stage = document.getElementById('stage');
@@ -130,18 +130,149 @@ const material = new THREE.ShaderMaterial({
   `,
 });
 
-// Streamed chunks: each entry is one THREE.Points spanning chunkLen in z.
+// ---------------------------------------------------------------- surfaces (temporary menu)
+// Alternate looks for the same terrain, picked from the bottom-right menu.
+// 'dots' is the lidar point cloud; the rest reuse one chunk mesh built from
+// the same heightfield. Remove this block, the menu markup and .surfaces CSS
+// to drop the picker.
+const surfaceUniforms = {
+  uMode: { value: 0 }, // 0 solid fill, 1 contour lines
+  uScanZ: { value: state.camZ - 235 },
+  uColLow: { value: new THREE.Color('#2d6b57') },
+  uColMid: { value: new THREE.Color('#558a68') },
+  uColHigh: { value: new THREE.Color('#9cb987') },
+  uColPeak: { value: new THREE.Color('#e2e8c9') },
+  uColScan: { value: new THREE.Color('#f6e8ba') },
+};
+
+const surfaceVertexShader = /* glsl */ `
+  uniform float uScanZ;
+  uniform vec3 uColLow;
+  uniform vec3 uColMid;
+  uniform vec3 uColHigh;
+  uniform vec3 uColPeak;
+  uniform vec3 uColScan;
+
+  attribute float aElev;
+
+  varying vec3 vColor;
+  varying float vAlpha;
+  varying float vElev;
+
+  void main() {
+    vec4 world = modelMatrix * vec4(position, 1.0);
+    vec4 mv = viewMatrix * world;
+    float dist = -mv.z;
+
+    // Same elevation ramp as the lidar dots.
+    vec3 c = mix(uColLow, uColMid, smoothstep(0.02, 0.34, aElev));
+    c = mix(c, uColHigh, smoothstep(0.32, 0.70, aElev));
+    c = mix(c, uColPeak, smoothstep(0.68, 0.95, aElev));
+
+    // Same sweep band ahead of the drone.
+    float dz = world.z - uScanZ;
+    float band = exp(-(dz * dz) / 62000.0);
+    float front = exp(-(dz * dz) / 1200.0);
+    float scan = clamp(band * 0.55 + front * 0.9, 0.0, 1.0);
+    c = mix(c, uColScan, scan * 0.85);
+
+    // Soft key light from the upper left.
+    vec3 n = normalize(mat3(modelMatrix) * normal);
+    float lit = 0.38 + 0.62 * clamp(dot(n, normalize(vec3(-0.45, 0.82, 0.36))), 0.0, 1.0);
+
+    vColor = c * lit * (1.0 + scan * 0.7) * 0.82;
+    vElev = aElev;
+    vAlpha = (1.0 - smoothstep(1100.0, 2500.0, dist)) * smoothstep(8.0, 42.0, dist);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const surfaceFragmentShader = /* glsl */ `
+  uniform float uMode;
+
+  varying vec3 vColor;
+  varying float vAlpha;
+  varying float vElev;
+
+  void main() {
+    if (uMode > 0.5) {
+      // Contour lines at fixed elevation steps, faint fill between.
+      float e = vElev * 26.0;
+      float g = min(fract(e), 1.0 - fract(e));
+      float w = fwidth(e);
+      float line = 1.0 - smoothstep(w * 0.6, w * 2.2, g);
+      gl_FragColor = vec4(vColor * (0.35 + 0.65 * line), vAlpha * (0.16 + 0.84 * line));
+    } else {
+      gl_FragColor = vec4(vColor, vAlpha);
+    }
+  }
+`;
+
+const solidMaterial = new THREE.ShaderMaterial({
+  transparent: true,
+  side: THREE.DoubleSide,
+  uniforms: surfaceUniforms,
+  vertexShader: surfaceVertexShader,
+  fragmentShader: surfaceFragmentShader,
+});
+
+const wireMaterial = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  wireframe: true,
+  side: THREE.DoubleSide,
+  uniforms: surfaceUniforms,
+  vertexShader: surfaceVertexShader,
+  fragmentShader: surfaceFragmentShader,
+});
+
+let surface = 'dots';
+
+// Streamed chunks: each entry is one THREE.Points spanning chunkLen in z,
+// plus a lazily built THREE.Mesh used by the non-dot surface styles.
 // Chunk k covers z in [startZ - (k+1)*chunkLen, startZ - k*chunkLen).
 const chunks = new Map();
 let totalPoints = 0;
+
+function applySurface(ch) {
+  if (surface === 'dots') {
+    ch.points.visible = true;
+    if (ch.mesh) ch.mesh.visible = false;
+    return;
+  }
+  if (!ch.mesh) {
+    const { geometry } = buildSurfaceMesh(heightAt, ch.k, FLIGHT.startZ);
+    const mesh = new THREE.Mesh(geometry, solidMaterial);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    scene.add(mesh);
+    ch.mesh = mesh;
+  }
+  ch.mesh.material = surface === 'wire' ? wireMaterial : solidMaterial;
+  ch.mesh.visible = true;
+  ch.points.visible = false;
+}
+
+function setSurface(name) {
+  surface = name;
+  surfaceUniforms.uMode.value = name === 'contour' ? 1 : 0;
+  for (const ch of chunks.values()) applySurface(ch);
+  for (const btn of document.querySelectorAll('[data-surface]')) {
+    const on = btn.dataset.surface === name;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
+  }
+}
 
 function addChunk(k) {
   const { geometry, count } = buildChunk(heightAt, SEED, k, FLIGHT.startZ);
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
   scene.add(points);
-  chunks.set(k, { points, geometry, count });
+  const ch = { k, points, geometry, count, mesh: null };
+  chunks.set(k, ch);
   totalPoints += count;
+  applySurface(ch);
 }
 
 function removeChunk(k) {
@@ -149,6 +280,10 @@ function removeChunk(k) {
   if (!ch) return;
   scene.remove(ch.points);
   ch.geometry.dispose();
+  if (ch.mesh) {
+    scene.remove(ch.mesh);
+    ch.mesh.geometry.dispose();
+  }
   totalPoints -= ch.count;
   chunks.delete(k);
 }
@@ -252,6 +387,7 @@ function applyCamera(dt) {
 
   material.uniforms.uTime.value = t;
   material.uniforms.uScanZ.value = state.camZ - 235;
+  surfaceUniforms.uScanZ.value = state.camZ - 235;
 }
 
 // ---------------------------------------------------------------- loop
@@ -283,11 +419,18 @@ for (const el of document.querySelectorAll('[data-placeholder]')) {
   el.addEventListener('click', (e) => e.preventDefault());
 }
 
+// ---------------------------------------------------------------- surface menu (temporary)
+for (const btn of document.querySelectorAll('[data-surface]')) {
+  btn.addEventListener('click', () => setSurface(btn.dataset.surface));
+}
+setSurface('dots');
+
 // ---------------------------------------------------------------- debug hooks
 window.__pf = {
   state,
   camera,
   renderer,
+  setSurface,
   seed: SEED,
   heightAt,
   chunks,

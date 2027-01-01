@@ -131,3 +131,74 @@ export function buildChunk(heightAt, seed, k, startZ) {
 
   return { geometry, count, zLow, zHigh };
 }
+
+// Regular-lattice mesh over the same heightfield, used by the alternate
+// surface styles (solid, wireframe, contour). Coarser than the point grid
+// (two steps per quad edge) so the mesh stays cheap to build and to shade.
+export function buildSurfaceMesh(heightAt, k, startZ) {
+  const { xMin, xMax, step, hMin, hMax, chunkLen } = WORLD;
+  const mStep = step * 2;
+  const zHigh = startZ - k * chunkLen;
+  const zLow = zHigh - chunkLen;
+
+  const nx = Math.floor((xMax - xMin) / mStep) + 1;
+  // +1 row so the grid reaches zHigh and meets the next chunk with no seam gap.
+  const nz = Math.round(chunkLen / mStep) + 1;
+  const total = nx * nz;
+  const span = hMax - hMin;
+
+  const positions = new Float32Array(total * 3);
+  const normals = new Float32Array(total * 3);
+  const elevs = new Float32Array(total);
+  const e = step; // sample distance for the analytic slope
+  let i = 0;
+  for (let iz = 0; iz < nz; iz++) {
+    for (let ix = 0; ix < nx; ix++) {
+      const x = xMin + ix * mStep;
+      const z = zLow + iz * mStep;
+      const h = heightAt(x, z);
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = h;
+      positions[i * 3 + 2] = z;
+      elevs[i] = Math.min(1, Math.max(0, (h - hMin) / span));
+      // Slope from the heightfield itself (not the grid), so boundary rows
+      // get the same normal in both neighbours and chunk seams stay invisible.
+      const dx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e);
+      const dz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
+      const len = Math.hypot(dx, 1, dz);
+      normals[i * 3] = -dx / len;
+      normals[i * 3 + 1] = 1 / len;
+      normals[i * 3 + 2] = -dz / len;
+      i++;
+    }
+  }
+
+  const indices = new Uint32Array((nx - 1) * (nz - 1) * 6);
+  let j = 0;
+  for (let iz = 0; iz < nz - 1; iz++) {
+    for (let ix = 0; ix < nx - 1; ix++) {
+      const a = iz * nx + ix;
+      const b = a + 1;
+      const c = a + nx;
+      const d = c + 1;
+      indices[j++] = a;
+      indices[j++] = c;
+      indices[j++] = b;
+      indices[j++] = b;
+      indices[j++] = c;
+      indices[j++] = d;
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute('aElev', new THREE.BufferAttribute(elevs, 1));
+  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  geometry.boundingSphere = new THREE.Sphere(
+    new THREE.Vector3(0, 100, (zLow + zHigh) / 2),
+    Math.hypot(xMax - xMin, chunkLen) + 400,
+  );
+
+  return { geometry, count: total, zLow, zHigh };
+}
