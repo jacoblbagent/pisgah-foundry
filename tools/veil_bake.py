@@ -45,6 +45,11 @@ def main():
     )
     layers.append((a, c))
 
+    # middle band: a soft dark veil across the centre of the frame, where the
+    # top and bottom fades leave the ridge at full brightness.
+    a = 0.30 * smoothstep(0.20, 0.30, v) * (1.0 - smoothstep(0.58, 0.70, v))
+    layers.append(layer(a, (7, 13, 10)))
+
     # warm glow: radial-gradient(70% 55% at 76% 6%, rgba(242,228,184,.07), transparent 62%)
     t = np.hypot((u - 0.76) / 0.70, (v - 0.06) / 0.55)
     layers.append(layer(0.07 * (1.0 - smoothstep(0.0, 0.62, t)), (242, 228, 184)))
