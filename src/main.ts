@@ -141,12 +141,12 @@ const material = new THREE.ShaderMaterial({
     uStep: { value: WORLD.step },
     uScanZ: { value: state.camZ - 235 },
     uPointMode: { value: 0 }, // 0 elevation dots, 1 canopy depth, 2 raw echo
-    uNearFade: { value: new THREE.Vector2(134, 238) }, // x..y world units, alpha ramps in
-    uFarFade: { value: new THREE.Vector2(3280, 4960) }, // x..y world units, alpha ramps out
-    uSizeGain: { value: 1060 }, // dot size at distance: aSize * gain / dist
-    uSizeMin: { value: 1.5 }, // smallest dot, px before pixel ratio
-    uSizeMax: { value: 3.5 }, // largest dot, px before pixel ratio
-    uSizeNear: { value: 133.0 }, // closest distance the perspective size ramps to
+    uNearFade: { value: new THREE.Vector2(93, 429) }, // x..y world units, alpha ramps in
+    uFarFade: { value: new THREE.Vector2(2460, 4170) }, // x..y world units, alpha ramps out
+    uSizeGain: { value: 980 }, // dot size at distance: aSize * gain / dist
+    uSizeMin: { value: 2.5 }, // smallest dot, px before pixel ratio
+    uSizeMax: { value: 10.5 }, // largest dot, px before pixel ratio
+    uSizeNear: { value: 237.0 }, // closest distance the perspective size ramps to
     uColLow: { value: new THREE.Color('#2d6b57') },
     uColMid: { value: new THREE.Color('#558a68') },
     uColHigh: { value: new THREE.Color('#9cb987') },
@@ -802,8 +802,8 @@ const DEPTH_KEY = 'pf-depth';
 type DepthKey = 'near0' | 'near1' | 'far0' | 'far1' | 'gain' | 'sizeMin' | 'sizeMax' | 'nearDist';
 const DEPTH_KEYS: DepthKey[] = ['near0', 'near1', 'far0', 'far1', 'gain', 'sizeMin', 'sizeMax', 'nearDist'];
 const DEPTH_DEFAULTS: Record<DepthKey, number> = {
-  near0: 134, near1: 238, far0: 3280, far1: 4960, gain: 1060,
-  sizeMin: 1.5, sizeMax: 3.5, nearDist: 133,
+  near0: 93, near1: 429, far0: 2460, far1: 4170, gain: 980,
+  sizeMin: 2.5, sizeMax: 10.5, nearDist: 237,
 };
 const DEPTH_RANGE: Record<DepthKey, [number, number]> = {
   near0: [0, 400],
