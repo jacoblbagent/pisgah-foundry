@@ -245,13 +245,21 @@ body.ready #scene {
   color: var(--sage);
 }
 
-/* ---------------------------------------------------------------- surfaces (temporary) */
+/* ---------------------------------------------------------------- panels (temporary) */
+/* Bottom-right dock holds the depth sliders and the surface picker; each panel
+   opens upward on its own toggle. */
 
-.surfaces {
+.dock {
   position: absolute;
   right: calc(18px + env(safe-area-inset-right));
   bottom: calc(18px + env(safe-area-inset-bottom));
   z-index: 20;
+  display: flex;
+  align-items: flex-end;
+  gap: 24px;
+}
+.surfaces,
+.depth {
   display: grid;
   justify-items: end;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -260,7 +268,9 @@ body.ready #scene {
   color: rgba(237, 241, 228, 0.34);
 }
 .surfaces-toggle,
-.surfaces button {
+.depth-toggle,
+.surfaces button,
+.depth button {
   appearance: none;
   border: 0;
   background: none;
@@ -270,13 +280,15 @@ body.ready #scene {
   cursor: pointer;
   transition: color 0.2s ease;
 }
-.surfaces-toggle {
+.surfaces-toggle,
+.depth-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 4px 2px;
 }
-.surfaces-toggle svg {
+.surfaces-toggle svg,
+.depth-toggle svg {
   width: 10px;
   height: 10px;
   fill: none;
@@ -286,24 +298,29 @@ body.ready #scene {
   stroke-linejoin: round;
   transition: transform 0.2s ease;
 }
-.surfaces.open .surfaces-toggle svg {
+.surfaces.open .surfaces-toggle svg,
+.depth.open .depth-toggle svg {
   transform: rotate(180deg);
 }
-.surfaces-toggle:hover {
+.surfaces-toggle:hover,
+.depth-toggle:hover {
   color: rgba(237, 241, 228, 0.7);
 }
-.surfaces-list {
+.surfaces-list,
+.depth-list {
   display: none;
   gap: 6px;
   padding: 6px 0 2px;
   justify-items: end;
 }
-.surfaces.open .surfaces-list {
+.surfaces.open .surfaces-list,
+.depth.open .depth-list {
   display: grid;
 }
 /* Each section sits in its own quiet card: hairline border, ink tint, one
    small radius, label over a left-aligned column of options. */
-.surfaces-group {
+.surfaces-group,
+.depth-group {
   display: grid;
   gap: 1px;
   justify-items: stretch;
@@ -332,9 +349,58 @@ body.ready #scene {
 .surfaces-list button.on {
   color: rgba(138, 167, 122, 0.85);
 }
-.surfaces button:focus-visible {
+.surfaces button:focus-visible,
+.depth button:focus-visible,
+.depth input:focus-visible {
   outline: 1px solid rgba(138, 167, 122, 0.6);
   outline-offset: 2px;
+}
+
+/* Depth sliders: label and value on one line, hairline track underneath. */
+.depth-row {
+  display: grid;
+  gap: 3px;
+  padding: 3px 0;
+  cursor: pointer;
+}
+.depth-row span {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: rgba(237, 241, 228, 0.45);
+}
+.depth-row b {
+  font-weight: 500;
+  color: rgba(237, 241, 228, 0.72);
+}
+.depth-row input[type='range'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 132px;
+  height: 2px;
+  margin: 4px 0;
+  border: 0;
+  border-radius: 1px;
+  background: rgba(237, 241, 228, 0.18);
+  cursor: pointer;
+}
+.depth-row input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 8px;
+  height: 8px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(138, 167, 122, 0.9);
+}
+.depth-row input[type='range']::-moz-range-thumb {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(138, 167, 122, 0.9);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -141,6 +141,9 @@ const material = new THREE.ShaderMaterial({
     uStep: { value: WORLD.step },
     uScanZ: { value: state.camZ - 235 },
     uPointMode: { value: 0 }, // 0 elevation dots, 1 canopy depth, 2 raw echo
+    uNearFade: { value: new THREE.Vector2(8, 42) }, // x..y world units, alpha ramps in
+    uFarFade: { value: new THREE.Vector2(1100, 2500) }, // x..y world units, alpha ramps out
+    uSizeGain: { value: 330 }, // dot size at distance: aSize * gain / dist
     uColLow: { value: new THREE.Color('#2d6b57') },
     uColMid: { value: new THREE.Color('#558a68') },
     uColHigh: { value: new THREE.Color('#9cb987') },
@@ -155,6 +158,9 @@ const material = new THREE.ShaderMaterial({
     uniform float uStep;
     uniform float uScanZ;
     uniform float uPointMode;
+    uniform vec2 uNearFade;
+    uniform vec2 uFarFade;
+    uniform float uSizeGain;
     uniform vec3 uColLow;
     uniform vec3 uColMid;
     uniform vec3 uColHigh;
@@ -200,7 +206,7 @@ const material = new THREE.ShaderMaterial({
 
       // LiDAR returns are small: a couple of pixels far out, soft discs up close.
       // Raw echo mode shrinks them to pinpoint returns.
-      float size = aSize * uPixelRatio * (330.0 / max(dist, 34.0));
+      float size = aSize * uPixelRatio * (uSizeGain / max(dist, 34.0));
       if (uPointMode > 1.5) size *= 0.72;
       gl_PointSize = clamp(size, 1.6 * uPixelRatio, 9.0 * uPixelRatio);
 
@@ -232,8 +238,8 @@ const material = new THREE.ShaderMaterial({
       // Calm shimmer, never a flicker.
       float tw = 0.9 + 0.1 * sin(uTime * 0.55 + aRand * 6.2831);
 
-      float farFade = 1.0 - smoothstep(1100.0, 2500.0, dist);
-      float nearFade = smoothstep(8.0, 42.0, dist);
+      float farFade = 1.0 - smoothstep(uFarFade.x, uFarFade.y, dist);
+      float nearFade = smoothstep(uNearFade.x, uNearFade.y, dist);
       vAlpha = farFade * nearFade * tw * (0.72 + 0.28 * aTone);
       vColor = c * (1.0 + scan * 0.7) * 0.75;
       // Thinned points carry the weight of the ones they stand in for.
@@ -780,6 +786,86 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   for (const el of contactEls) setPopoverOpen(el, false);
 });
+
+// ---------------------------------------------------------------- depth controls (temporary)
+// Sliders for the point shader's distance fades and dot size, in the panel to
+// the left of the surfaces menu. Values persist in localStorage; the defaults
+// are the constants the shader used before these controls existed.
+const DEPTH_KEY = 'pf-depth';
+type DepthKey = 'near0' | 'near1' | 'far0' | 'far1' | 'gain';
+const DEPTH_KEYS: DepthKey[] = ['near0', 'near1', 'far0', 'far1', 'gain'];
+const DEPTH_DEFAULTS: Record<DepthKey, number> = { near0: 8, near1: 42, far0: 1100, far1: 2500, gain: 330 };
+const DEPTH_RANGE: Record<DepthKey, [number, number]> = {
+  near0: [0, 400],
+  near1: [0, 600],
+  far0: [200, 5000],
+  far1: [200, 5000],
+  gain: [60, 1200],
+};
+
+function loadDepth(): Record<DepthKey, number> {
+  const out = { ...DEPTH_DEFAULTS };
+  try {
+    const raw = JSON.parse(localStorage.getItem(DEPTH_KEY) ?? 'null') as Partial<Record<DepthKey, unknown>> | null;
+    if (raw && typeof raw === 'object') {
+      for (const k of DEPTH_KEYS) {
+        const v = Number(raw[k]);
+        if (Number.isFinite(v)) out[k] = v;
+      }
+    }
+  } catch {
+    // private mode or storage disabled: use the defaults
+  }
+  return out;
+}
+
+const depth = loadDepth();
+
+function applyDepth(): void {
+  for (const k of DEPTH_KEYS) {
+    const [lo, hi] = DEPTH_RANGE[k];
+    depth[k] = Math.round(Math.min(hi, Math.max(lo, depth[k])));
+  }
+  // smoothstep is undefined when edge0 >= edge1: keep each fade pair ordered.
+  if (depth.near0 >= depth.near1) depth.near1 = Math.min(DEPTH_RANGE.near1[1], depth.near0 + 1);
+  if (depth.far0 >= depth.far1) depth.far1 = Math.min(DEPTH_RANGE.far1[1], depth.far0 + 1);
+  material.uniforms.uNearFade.value.set(depth.near0, depth.near1);
+  material.uniforms.uFarFade.value.set(depth.far0, depth.far1);
+  material.uniforms.uSizeGain.value = depth.gain;
+  for (const input of document.querySelectorAll<HTMLInputElement>('[data-depth]')) {
+    const k = input.dataset.depth as DepthKey;
+    if (input.value !== String(depth[k])) input.value = String(depth[k]);
+  }
+  for (const out of document.querySelectorAll<HTMLElement>('[data-depth-val]')) {
+    const k = out.dataset.depthVal as DepthKey;
+    out.textContent = String(depth[k]);
+  }
+  try {
+    localStorage.setItem(DEPTH_KEY, JSON.stringify(depth));
+  } catch {
+    // storage disabled: changes just won't persist
+  }
+}
+
+const depthEl = required<HTMLElement>('.depth');
+const depthToggle = required<HTMLButtonElement>('.depth-toggle');
+function setDepthOpen(open: boolean): void {
+  depthEl.classList.toggle('open', open);
+  depthToggle.setAttribute('aria-expanded', String(open));
+}
+depthToggle.addEventListener('click', () => setDepthOpen(!depthEl.classList.contains('open')));
+for (const input of document.querySelectorAll<HTMLInputElement>('[data-depth]')) {
+  input.addEventListener('input', () => {
+    depth[input.dataset.depth as DepthKey] = Number(input.value);
+    applyDepth();
+  });
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!depthEl.classList.contains('open')) return;
+  if (depthEl.contains(e.target as Node | null)) return;
+  setDepthOpen(false);
+});
+applyDepth();
 
 // ---------------------------------------------------------------- surface menu (temporary)
 const surfacesEl = required<HTMLElement>('.surfaces');

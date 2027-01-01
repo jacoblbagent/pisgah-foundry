@@ -93,30 +93,62 @@
         </nav>
       </header>
 
-      <!-- TEMPORARY: surface picker, bottom right -->
-      <div class="surfaces" role="group" aria-label="Surfaces">
-        <button type="button" class="surfaces-toggle" aria-expanded="false" aria-controls="surfaces-list">
-          <span>surfaces</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
-        </button>
-        <div class="surfaces-list" id="surfaces-list">
-          <div class="surfaces-group" role="group" aria-labelledby="surfaces-mesh">
-            <span class="surfaces-label" id="surfaces-mesh">mesh</span>
-            <button type="button" data-surface="solid" aria-pressed="false">solid terrain</button>
-            <button type="button" data-surface="wire" aria-pressed="false">wireframe</button>
-            <button type="button" data-surface="facet" aria-pressed="false">faceted</button>
+      <!-- TEMPORARY: depth controls and surface picker, bottom right -->
+      <div class="dock">
+        <div class="depth" role="group" aria-label="Depth fade">
+          <button type="button" class="depth-toggle" aria-expanded="false" aria-controls="depth-list">
+            <span>depth</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+          </button>
+          <div class="depth-list" id="depth-list">
+            <div class="depth-group">
+              <label class="depth-row">
+                <span>near start <b data-depth-val="near0"></b></span>
+                <input type="range" data-depth="near0" min="0" max="400" step="1" />
+              </label>
+              <label class="depth-row">
+                <span>near end <b data-depth-val="near1"></b></span>
+                <input type="range" data-depth="near1" min="0" max="600" step="1" />
+              </label>
+              <label class="depth-row">
+                <span>far start <b data-depth-val="far0"></b></span>
+                <input type="range" data-depth="far0" min="200" max="5000" step="10" />
+              </label>
+              <label class="depth-row">
+                <span>far end <b data-depth-val="far1"></b></span>
+                <input type="range" data-depth="far1" min="200" max="5000" step="10" />
+              </label>
+              <label class="depth-row">
+                <span>dot size <b data-depth-val="gain"></b></span>
+                <input type="range" data-depth="gain" min="60" max="1200" step="10" />
+              </label>
+            </div>
           </div>
-          <div class="surfaces-group" role="group" aria-labelledby="surfaces-lidar">
-            <span class="surfaces-label" id="surfaces-lidar">lidar</span>
-            <button type="button" data-surface="dots" aria-pressed="true">lidar dots</button>
-            <button type="button" data-surface="canopy" aria-pressed="false">lidar canopy</button>
-            <button type="button" data-surface="echo" aria-pressed="false">lidar echo</button>
-          </div>
-          <div class="surfaces-group" role="group" aria-labelledby="surfaces-topology">
-            <span class="surfaces-label" id="surfaces-topology">topology</span>
-            <button type="button" data-surface="contour" aria-pressed="false">contour lines</button>
-            <button type="button" data-surface="bands" aria-pressed="false">elevation bands</button>
-            <button type="button" data-surface="slope" aria-pressed="false">slope shading</button>
+        </div>
+        <div class="surfaces" role="group" aria-label="Surfaces">
+          <button type="button" class="surfaces-toggle" aria-expanded="false" aria-controls="surfaces-list">
+            <span>surfaces</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+          </button>
+          <div class="surfaces-list" id="surfaces-list">
+            <div class="surfaces-group" role="group" aria-labelledby="surfaces-mesh">
+              <span class="surfaces-label" id="surfaces-mesh">mesh</span>
+              <button type="button" data-surface="solid" aria-pressed="false">solid terrain</button>
+              <button type="button" data-surface="wire" aria-pressed="false">wireframe</button>
+              <button type="button" data-surface="facet" aria-pressed="false">faceted</button>
+            </div>
+            <div class="surfaces-group" role="group" aria-labelledby="surfaces-lidar">
+              <span class="surfaces-label" id="surfaces-lidar">lidar</span>
+              <button type="button" data-surface="dots" aria-pressed="true">lidar dots</button>
+              <button type="button" data-surface="canopy" aria-pressed="false">lidar canopy</button>
+              <button type="button" data-surface="echo" aria-pressed="false">lidar echo</button>
+            </div>
+            <div class="surfaces-group" role="group" aria-labelledby="surfaces-topology">
+              <span class="surfaces-label" id="surfaces-topology">topology</span>
+              <button type="button" data-surface="contour" aria-pressed="false">contour lines</button>
+              <button type="button" data-surface="bands" aria-pressed="false">elevation bands</button>
+              <button type="button" data-surface="slope" aria-pressed="false">slope shading</button>
+            </div>
           </div>
         </div>
       </div>
