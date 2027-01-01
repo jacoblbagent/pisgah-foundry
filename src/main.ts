@@ -808,8 +808,8 @@ document.addEventListener('keydown', (e) => {
 
 // ---------------------------------------------------------------- camera menu (temporary)
 // Sliders for the flight's base pose and motion, in the panel to the left of
-// depth. Values persist in localStorage; reset returns to the flight defaults.
-const CAMERA_KEY = 'pf-camera';
+// depth. Values are not persisted (reload returns to the flight defaults);
+// reset returns to the flight defaults.
 const CAMERA_KEYS: CameraKey[] = ['yaw', 'pitch', 'roll', 'fov', 'altitude', 'speed', 'wander', 'bob'];
 const CAMERA_RANGE: Record<CameraKey, [number, number]> = {
   yaw: [-1.2, 1.2],
@@ -825,20 +825,6 @@ const CAMERA_STEP: Record<CameraKey, number> = {
   yaw: 0.002, pitch: 0.002, roll: 0.002, fov: 1,
   altitude: 1, speed: 0.1, wander: 1, bob: 0.1,
 };
-
-function loadCamera(): void {
-  try {
-    const raw = JSON.parse(localStorage.getItem(CAMERA_KEY) ?? 'null') as Partial<Record<CameraKey, unknown>> | null;
-    if (raw && typeof raw === 'object') {
-      for (const k of CAMERA_KEYS) {
-        const v = Number(raw[k]);
-        if (Number.isFinite(v)) cam[k] = v;
-      }
-    }
-  } catch {
-    // private mode or storage disabled: use the defaults
-  }
-}
 
 function applyCameraSettings(): void {
   for (const k of CAMERA_KEYS) {
@@ -857,11 +843,6 @@ function applyCameraSettings(): void {
   for (const out of document.querySelectorAll<HTMLElement>('[data-camera-val]')) {
     const k = out.dataset.cameraVal as CameraKey;
     out.textContent = String(cam[k]);
-  }
-  try {
-    localStorage.setItem(CAMERA_KEY, JSON.stringify(cam));
-  } catch {
-    // storage disabled: changes just won't persist
   }
 }
 
@@ -890,7 +871,6 @@ document.addEventListener('pointerdown', (e) => {
   if (cameraEl.contains(e.target as Node | null)) return;
   setCameraOpen(false);
 });
-loadCamera();
 applyCameraSettings();
 setCameraOpen(loadOpen(CAMERA_OPEN_KEY));
 
