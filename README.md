@@ -64,7 +64,7 @@ docs/                 built site, served by GitHub Pages and the local start scr
 - The flight covers z -800 to -2900 of the strip, the Mount Pisgah massif rising from 900 m to the 1742 m summit; at the south end the hero dips to ink, jumps back to the north end and fades in. Chunks are still built 420 units ahead and dropped behind (5 to 7 resident, ~750k points).
 - `?seed=<n>` only changes the point-lattice jitter; the mountains are the real ones either way.
 - The bottom-right surfaces menu groups the views into mesh (solid terrain, wireframe, faceted), lidar (lidar dots, lidar canopy, lidar echo) and topology (contour lines, elevation bands, slope shading); the pick persists in `localStorage`.
-- Top-right call and email buttons are placeholders (`href="#"`, click prevented). Replace the hrefs and remove `data-placeholder` when real contacts exist.
+- Top-right call and email buttons open popovers with placeholder contact values (`(828) 555-0142`, `hello@pisgahfoundry.com`) and a copy button. Replace the `.popover-value` text, `data-copy` and `aria-label` attributes with real contacts.
 - `prefers-reduced-motion` freezes the flight; the mouse does not affect the camera.
 - Debug API: `window.__pf.counts()` and `window.__pf.telemetry()` (camera pose; no on-screen readout).
 

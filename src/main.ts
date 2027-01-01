@@ -132,7 +132,11 @@ const material = new THREE.ShaderMaterial({
   blending: THREE.NormalBlending,
   uniforms: {
     uTime: { value: 0 },
-    uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 1.75) },
+    // 1080p screens run at DPR 1, where a 2 px point lattice sits at the pixel
+    // grid's Nyquist limit and beats into moire. Rendering at 1.5x and letting
+    // the browser downsample the canvas removes that beat; hi-DPI displays
+    // already have the samples and stay capped at 1.75.
+    uPixelRatio: { value: Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 1.75) },
     uViewport: { value: new THREE.Vector2(1, 1) },
     uStep: { value: WORLD.step },
     uScanZ: { value: state.camZ - 235 },
@@ -590,7 +594,8 @@ function resize(): void {
   const w = window.innerWidth;
   const h = window.innerHeight;
   if (renderer) {
-    const pr = Math.min(window.devicePixelRatio || 1, 1.75);
+    // Same 1.5x floor as the material uniform: supersample DPR-1 screens.
+    const pr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 1.75);
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h, false);
     material.uniforms.uPixelRatio.value = pr;
@@ -713,6 +718,68 @@ void init();
 for (const el of document.querySelectorAll<HTMLElement>('[data-placeholder]')) {
   el.addEventListener('click', (e) => e.preventDefault());
 }
+
+// ---------------------------------------------------------------- contact popovers
+const contactEls = [...document.querySelectorAll<HTMLElement>('.contact')];
+
+function setPopoverOpen(el: HTMLElement, open: boolean): void {
+  const toggle = el.querySelector<HTMLButtonElement>('.icon-btn');
+  const popover = el.querySelector<HTMLElement>('.popover');
+  if (!toggle || !popover) return;
+  popover.hidden = !open;
+  toggle.setAttribute('aria-expanded', String(open));
+}
+
+for (const el of contactEls) {
+  const toggle = el.querySelector<HTMLButtonElement>('.icon-btn');
+  toggle?.addEventListener('click', () => {
+    const open = toggle.getAttribute('aria-expanded') !== 'true';
+    for (const other of contactEls) if (other !== el) setPopoverOpen(other, false);
+    setPopoverOpen(el, open);
+  });
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // fallback for non-secure contexts
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  }
+}
+
+for (const btn of document.querySelectorAll<HTMLButtonElement>('.copy-btn')) {
+  let resetTimer = 0;
+  btn.addEventListener('click', async () => {
+    const ok = await copyText(btn.dataset.copy ?? '');
+    if (!ok) return;
+    btn.classList.add('copied');
+    window.clearTimeout(resetTimer);
+    resetTimer = window.setTimeout(() => btn.classList.remove('copied'), 1200);
+  });
+}
+
+// Close open popovers on outside click or Escape.
+document.addEventListener('pointerdown', (e) => {
+  const target = e.target as Node | null;
+  for (const el of contactEls) {
+    if (!el.contains(target)) setPopoverOpen(el, false);
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  for (const el of contactEls) setPopoverOpen(el, false);
+});
 
 // ---------------------------------------------------------------- surface menu (temporary)
 const surfacesEl = required<HTMLElement>('.surfaces');
