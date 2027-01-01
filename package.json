@@ -1,0 +1,19 @@
+{
+  "name": "pisgah-foundry",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pisgah Foundry: AI solutions for companies. Landing page with a procedural lidar terrain.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "serve": "vite preview --host 127.0.0.1 --port 5186 --strictPort"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.4.6"
+  }
+}
