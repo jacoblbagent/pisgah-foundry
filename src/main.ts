@@ -58,6 +58,8 @@ interface PfDebug {
   seed: number;
   readonly heightAt: HeightField | null;
   readonly sizeScale: number;
+  readonly scrollProgress: number;
+  readonly rush: number;
   chunks: Map<number, Chunk>;
   counts(): PfCounts;
   telemetry(): PfTelemetry;
@@ -128,6 +130,16 @@ const state = {
   altReady: false,
   wrapping: false, // true while the hero dips to ink at the south end
   wrapT: 0,
+};
+
+// Scroll rush: scrolling down fires an impulse (0..1) that multiplies the
+// cruise speed and widens the lens, then decays back to normal flight.
+const RUSH = {
+  impulse: 0,
+  maxBoost: 55, // speed multiplier at full impulse, on top of the cruise
+  gain: 6, // impulse per unit of scroll progress
+  decay: 1.9, // per-second exponential decay
+  fovKick: 14, // degrees added at full impulse
 };
 
 // ---------------------------------------------------------------- point cloud
@@ -677,6 +689,9 @@ function flightPose(t: number, z: number): { x: number; ground: number } {
 function applyCamera(dt: number): void {
   const t = state.t;
 
+  // Scroll rush impulse decays back to the cruise after each scroll.
+  RUSH.impulse *= Math.exp(-dt * RUSH.decay);
+
   // advance down the ridge, slower when the tab is throttled; at the south
   // end of the strip dip to ink, jump back to the north end and carry on.
   if (state.wrapping) {
@@ -689,7 +704,7 @@ function applyCamera(dt: number): void {
       state.wrapping = false;
     }
   } else {
-    state.camZ -= cam.speed * dt;
+    state.camZ -= cam.speed * dt * (1 + RUSH.maxBoost * RUSH.impulse);
     if (state.camZ <= FLIGHT_END_Z + 60) {
       state.wrapping = true;
       state.wrapT = 0;
@@ -722,10 +737,44 @@ function applyCamera(dt: number): void {
 
   camera.rotation.set(pitch, yaw, roll);
 
+  // Lens kick while rushing: the wider frame makes the surge read as speed.
+  const fov = responsiveFov() + RUSH.fovKick * RUSH.impulse;
+  if (Math.abs(camera.fov - fov) > 0.01) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+
   material.uniforms.uTime.value = t;
   material.uniforms.uScanZ.value = state.camZ - 235;
   surfaceUniforms.uScanZ.value = state.camZ - 235;
 }
+
+// ---------------------------------------------------------------- scroll rush + invert
+// The page scrolls through one transparent viewport over the fixed stage and
+// then the contact panel. Scrolling down fires the camera rush impulse, the
+// stage inverts in step with the scroll position, and the contact panel fades
+// in over the second half.
+const contactPanel = required<HTMLElement>('.contact-panel');
+let scrollP = 0;
+let lastInvert = -1;
+function readScroll(): void {
+  const max = Math.max(1, window.innerHeight);
+  const p = Math.min(1, Math.max(0, window.scrollY / max));
+  if (p > scrollP && !reduceMotion) {
+    RUSH.impulse = Math.min(1, RUSH.impulse + (p - scrollP) * RUSH.gain);
+  }
+  scrollP = p;
+  // Invert the whole stage (canvas, veil, header, dock), locked to the scroll.
+  const inv = Math.round(p * 1000) / 1000;
+  if (inv !== lastInvert) {
+    stage.style.filter = inv === 0 ? '' : `invert(${inv})`;
+    lastInvert = inv;
+  }
+  contactPanel.style.opacity = String(Math.min(1, Math.max(0, (p - 0.45) / 0.45)));
+}
+window.addEventListener('scroll', readScroll, { passive: true });
+window.addEventListener('resize', readScroll);
+readScroll();
 
 // ---------------------------------------------------------------- loop
 const clock = new THREE.Clock();
@@ -1144,6 +1193,12 @@ window.__pf = {
   chunks,
   get sizeScale() {
     return material.uniforms.uSizeScale.value;
+  },
+  get scrollProgress() {
+    return scrollP;
+  },
+  get rush() {
+    return RUSH.impulse;
   },
   counts() {
     return {

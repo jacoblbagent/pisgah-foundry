@@ -29,13 +29,16 @@
   box-sizing: border-box;
 }
 
-html,
-body {
+html {
   height: 100%;
+}
+
+body {
+  min-height: 100%;
   margin: 0;
   background: var(--ink);
   color: var(--bone);
-  overflow: hidden;
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -483,6 +486,61 @@ body.ready #scene {
 .panel-actions button:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+/* ---------------------------------------------------------------- scroll + contact */
+
+/* The stage is fixed; this column supplies the scroll track: one transparent
+   viewport over the hero, then the contact panel. Scrolling advances the
+   camera rush, inverts the stage (src/main.ts) and fades the panel in. */
+.scroll-hero {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.contact-panel {
+  position: relative;
+  /* Above the fixed stage; only the link takes pointer events so the header
+     and dock stay usable through the transparent panel. */
+  z-index: 40;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: clamp(14px, 2vw, 24px);
+  padding: var(--pad-y) var(--pad-x);
+  text-align: center;
+  /* Sits on the inverted stage: ink type on the inverted ink backdrop. */
+  color: var(--ink);
+  opacity: 0;
+  pointer-events: none;
+}
+.contact-title {
+  margin: 0;
+  font-size: clamp(44px, 9vw, 120px);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 0.95;
+}
+.contact-email {
+  pointer-events: auto;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(11, 19, 16, 0.3);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: clamp(13px, 1.5vw, 19px);
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 0.2s ease;
+}
+.contact-email:hover {
+  border-color: var(--ink);
+}
+.contact-email:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+  border-radius: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
